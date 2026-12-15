@@ -142,7 +142,8 @@
     z-index:0;pointer-events:none}
   .stat.paid-stat>*:not(.paid-fill){position:relative;z-index:1}
   .stat.paid-stat .label{color:var(--text);opacity:.78}
-  .stat.paid-stat .paid-sub{font-size:11px;font-weight:700;margin-top:4px;opacity:.95;letter-spacing:.01em}
+  .stat.paid-stat .paid-sub{font-size:11px;font-weight:700;margin-top:4px;opacity:.95;
+    letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 
   .main-grid{display:block}
   .calendar{background:var(--card);border-radius:16px;padding:14px;
@@ -391,7 +392,9 @@
     [data-orientation="landscape"] .stat .label{font-size:9px;margin-bottom:3px}
     [data-orientation="landscape"] .stat .value{font-size:14px}
     [data-orientation="landscape"] .stat .value small{font-size:9px}
-    [data-orientation="landscape"] .paid-stat .paid-sub{display:none}
+    [data-orientation="landscape"] .paid-stat .paid-sub{
+      display:block;font-size:8px;line-height:1.2;margin-top:2px;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     [data-orientation="landscape"] .calendar{padding:6px;border-radius:10px}
     [data-orientation="landscape"] .weekdays,
     [data-orientation="landscape"] .grid{gap:2px}
@@ -1722,7 +1725,8 @@
     if (pi.salary > 0) {
       fill.style.clipPath = 'inset(0 ' + (100 - pct) + '% 0 0)';
       fill.style.backgroundColor = paidColor(pct, currentTheme());
-      sub.textContent = pct >= 99.995 ? '✓' : Math.round(pct) + '%';
+      const pctText = pct >= 99.995 ? '100%' : Math.round(pct) + '%';
+      sub.textContent = pctText + ' · остаток ' + money(pi.remaining);
     } else {
       fill.style.clipPath = 'inset(0 100% 0 0)';
       fill.style.backgroundColor = 'transparent';
@@ -2752,6 +2756,7 @@
   }
 
   function fitText(ctx, text, maxWidth) {
+    if (maxWidth <= 0) return '';
     if (ctx.measureText(text).width <= maxWidth) return text;
     let s = text;
     while (s.length > 1 && ctx.measureText(s + '…').width > maxWidth) s = s.slice(0, -1);
@@ -2763,7 +2768,7 @@
 
     const theme = currentTheme();
     const isDark = theme === 'dark';
-    const S = 2; // HiDPI
+    const S = 2;
     const W = 1120;
     const padX = 28;
     const innerW = W - padX * 2;
@@ -2785,7 +2790,6 @@
     const colHolidayBg = cssVarValue('--holiday-bg');
     const colHolidayBorder = cssVarValue('--holiday-border');
 
-    // Summary stats
     let totalNorm = 0, totalWorked = 0, totalOt = 0, totalWknd = 0, totalPay = 0;
     for (const d of currentDays) {
       totalNorm += d.norm;
@@ -2796,7 +2800,6 @@
     }
     const pi = getPaymentInfo();
 
-    // Calendar grid geometry
     const calPad = 18;
     const gap = 8;
     const cellW = (innerW - calPad * 2 - gap * 6) / 7;
@@ -2805,7 +2808,6 @@
     const totalSlots = firstDow + dim;
     const rows = Math.ceil(totalSlots / 7);
 
-    // Row heights (support payment pills cleanly like app)
     const rowHeights = [];
     for (let r = 0; r < rows; r++) {
       let maxPills = 0;
@@ -2827,7 +2829,6 @@
     const weekdaysH = 32;
     const calendarBlockH = calPad + weekdaysH + gridHeight + calPad;
 
-    // Clean payments block if any
     const hasPayments = pi.entries.length > 0;
     const paymentsBlockH = hasPayments ? (44 + pi.entries.length * 44 + 14) : 0;
 
@@ -2839,13 +2840,11 @@
     const ctx = canvas.getContext('2d');
     ctx.scale(S, S);
 
-    // Background
     ctx.fillStyle = colBg;
     ctx.fillRect(0, 0, W, totalH);
 
     const fontStack = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
-    // Header
     let y = padX + 12;
     ctx.fillStyle = colText;
     ctx.font = '700 28px ' + fontStack;
@@ -2855,17 +2854,21 @@
     ctx.fillText(fitText(ctx, titleText, innerW), padX, y);
     y += headerH - 12;
 
-    // Summary cards (6 in a row)
     const sumGap = 10;
     const statW = (innerW - sumGap * 5) / 6;
     const statH = 76;
+
+    const pct = pi.salary > 0 ? Math.max(0, Math.min(100, pi.pct)) : (pi.totalPaid > 0 ? 100 : 0);
+    const pctText = pi.salary > 0 ? (pct >= 99.995 ? '100%' : Math.round(pct) + '%') : '—';
+    const paidSubText = pi.salary > 0 ? pctText + ' · остаток ' + money(pi.remaining) : '—';
+
     const stats = [
       { label: 'НОРМА ЧАСОВ', val: fmtH(totalNorm), sub: ' ч' },
       { label: 'ОТРАБОТАНО', val: fmtH(totalWorked), sub: ' из ' + fmtH(totalNorm) + ' ч' },
       { label: 'ПЕРЕРАБОТКА', val: fmtH(totalOt), sub: ' ч' },
       { label: 'ВЫХОДНЫЕ / ПРАЗДНИКИ', val: fmtH(totalWknd), sub: ' ч' },
       { label: 'ЗАРПЛАТА', val: money(totalPay), sub: '', money: true },
-      { label: 'ВЫПЛАЧЕНО', val: money(pi.totalPaid), sub: pi.salary > 0 ? (pi.pct >= 99.995 ? '✓' : Math.round(pi.pct) + '%') : '—', paid: true }
+      { label: 'ВЫПЛАЧЕНО', val: money(pi.totalPaid), sub: paidSubText, paid: true }
     ];
 
     for (let i = 0; i < stats.length; i++) {
@@ -2887,49 +2890,54 @@
       }
 
       if (st.paid) {
-        const pct = Math.max(0, Math.min(100, pi.pct));
-        if (pi.salary > 0 && pct > 0) {
+        const pctFill = Math.max(0, Math.min(100, pi.pct));
+        if (pi.salary > 0 && pctFill > 0) {
           ctx.save();
           roundRectPath(ctx, sx, sy, statW, statH, 14);
           ctx.clip();
-          ctx.fillStyle = paidColor(pct, theme);
-          ctx.fillRect(sx, sy, statW * (pct / 100), statH);
+          ctx.fillStyle = paidColor(pctFill, theme);
+          ctx.fillRect(sx, sy, statW * (pctFill / 100), statH);
           ctx.restore();
         }
       }
 
-      // Label
       ctx.fillStyle = st.money ? 'rgba(255,255,255,.78)' : colMuted;
       ctx.font = '600 9.5px ' + fontStack;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(fitText(ctx, st.label, statW - 20), sx + 12, sy + 11);
 
-      // Value
       ctx.fillStyle = st.money ? '#ffffff' : colText;
       ctx.font = '700 17px ' + fontStack;
-      ctx.fillText(fitText(ctx, st.val, statW - 20), sx + 12, sy + 30);
+      ctx.textBaseline = 'alphabetic';
+      const valBaselineY = sy + 44;
+      const valText = fitText(ctx, st.val, statW - 20);
+      ctx.fillText(valText, sx + 12, valBaselineY);
+      const valW = ctx.measureText(valText).width;
 
       if (st.sub) {
-        ctx.fillStyle = st.paid ? colText : colMuted;
-        ctx.font = st.paid ? '700 11px ' + fontStack : '500 10px ' + fontStack;
-        const valW = Math.min(statW - 24, ctx.measureText(st.val).width);
         if (st.paid) {
-          ctx.fillText(st.sub, sx + 12, sy + 53);
+          ctx.fillStyle = colText;
+          ctx.font = '700 9.5px ' + fontStack;
+          ctx.textBaseline = 'top';
+          ctx.fillText(fitText(ctx, st.sub, statW - 20), sx + 12, sy + 49);
         } else {
-          ctx.fillText(st.sub, sx + 12 + valW + 2, sy + 38);
+          ctx.fillStyle = colMuted;
+          ctx.font = '500 10px ' + fontStack;
+          ctx.textBaseline = 'alphabetic';
+          const maxSubW = Math.max(0, statW - 20 - valW - 3);
+          const subText = maxSubW > 4 ? fitText(ctx, st.sub, maxSubW) : '';
+          if (subText) ctx.fillText(subText, sx + 12 + valW + 3, valBaselineY);
         }
       }
     }
     y += summaryH + 16;
 
-    // Calendar card
     const calY = y;
     ctx.fillStyle = colCard;
     roundRectPath(ctx, padX, calY, innerW, calendarBlockH, 16);
     ctx.fill();
 
-    // Weekdays
     const wdY = calY + calPad;
     ctx.fillStyle = colMuted;
     ctx.font = '700 11px ' + fontStack;
@@ -2940,7 +2948,6 @@
       ctx.fillText(WD_LABELS[c].toUpperCase(), cx, wdY + weekdaysH / 2);
     }
 
-    // Cells
     let curY = wdY + weekdaysH;
     for (let r = 0; r < rows; r++) {
       const rowH = rowHeights[r];
@@ -2972,7 +2979,6 @@
 
         const isToday = now.getFullYear() === view.year && now.getMonth() === view.month && now.getDate() === d.d;
 
-        // Day number
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         ctx.font = '650 12px ' + fontStack;
@@ -2987,7 +2993,6 @@
           ctx.fillText(String(d.d), cx + 12, cy + 9);
         }
 
-        // Subtle badge: shortened / forced work on rest
         let badgeText = '';
         let badgeBg = '';
         let badgeFg = '';
@@ -3014,8 +3019,12 @@
           ctx.fillText(badgeText, bx + bw / 2, by + 8);
         }
 
-        // Hours (center)
-        const hoursY = cy + rowH * 0.48;
+        const dk = dateKeyFrom(view.year, view.month, d.d);
+        const dayPayments = paidOnIndex[dk] || [];
+        const pillArea = dayPayments.length ? dayPayments.length * 17 + 4 : 0;
+        const bottomRowBottom = cy + rowH - 8 - pillArea;
+        const hoursY = Math.max(cy + 40, Math.min(cy + 58, (cy + 30 + bottomRowBottom - 14) / 2));
+
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         if (d.hours) {
@@ -3028,14 +3037,12 @@
           ctx.fillText('0', cx + cellW / 2, hoursY);
         }
 
-        // Bottom row: norm & pay
-        const bottomY = cy + rowH - 19;
-        ctx.textBaseline = 'bottom';
+        ctx.textBaseline = 'alphabetic';
         ctx.textAlign = 'left';
         if (d.isWork) {
           ctx.fillStyle = colNormLabel;
           ctx.font = '500 9.5px ' + fontStack;
-          ctx.fillText('норма ' + fmtH(d.norm), cx + 8, bottomY + 4);
+          ctx.fillText('норма ' + fmtH(d.norm), cx + 8, bottomRowBottom);
         }
         if (d.pay) {
           ctx.fillStyle = colGreen;
@@ -3043,19 +3050,16 @@
           ctx.textAlign = 'right';
           const payText = money(d.pay);
           const extraOffset = d.extraIncome ? 10 : 0;
-          ctx.fillText(fitText(ctx, payText, cellW - 18 - extraOffset), cx + cellW - 8, bottomY + 4);
+          ctx.fillText(fitText(ctx, payText, cellW - 18 - extraOffset), cx + cellW - 8, bottomRowBottom);
           if (d.extraIncome) {
             ctx.fillStyle = colAccent;
             ctx.textAlign = 'right';
-            ctx.fillText('+', cx + cellW - 7, bottomY + 4);
+            ctx.fillText('+', cx + cellW - 7, bottomRowBottom);
           }
         }
 
-        // Payment pills (clean, no buttons)
-        const dk = dateKeyFrom(view.year, view.month, d.d);
-        const dayPayments = paidOnIndex[dk] || [];
         if (dayPayments.length) {
-          let py = cy + rowH - 4 - (dayPayments.length * 17);
+          let py = cy + rowH - 6 - dayPayments.length * 17;
           for (const p of dayPayments) {
             ctx.fillStyle = colPayBg;
             roundRectPath(ctx, cx + 6, py, cellW - 12, 15, 5);
@@ -3074,7 +3078,6 @@
 
     y = calY + calendarBlockH;
 
-    // Payments list card (clean, no buttons)
     if (hasPayments) {
       y += 16;
       const payBlockY = y;
@@ -3114,7 +3117,6 @@
       }
     }
 
-    // Download
     const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
     const ext = format === 'jpg' ? 'jpg' : 'png';
     const safeName = (currentCal.name || 'calendar').replace(/[^\wа-яА-ЯёЁ\- ]+/g, '').trim().replace(/\s+/g, '_') || 'calendar';
@@ -3122,7 +3124,6 @@
 
     const finish = blob => {
       if (!blob) {
-        // Fallback
         const dataUrl = canvas.toDataURL(mime, 0.92);
         const a = document.createElement('a');
         a.href = dataUrl;
