@@ -966,7 +966,6 @@
     const decompressed = await decompressBytes(new Uint8Array(ptBuf));
     return JSON.parse(new TextDecoder().decode(decompressed));
   }
-  // ───────────────────────────────────────────────────────────
 
   function getEffectiveRates(cal, year, month) {
     const R = cal.rates;
@@ -1020,11 +1019,6 @@
     return S.mode === 'shift' ? !isShiftWorkDate(d, S.shift) : S.workdays.indexOf(d.getDay()) === -1;
   }
 
-  // ══════════════════════════════════════════════════════════════
-  // FIXED: loadState — НЕ ставим lastModified = Date.now() для
-  // свежего/пустого состояния. Иначе устройство 2 "думает", что оно
-  // новее, и не принимает данные из облака.
-  // ══════════════════════════════════════════════════════════════
   function loadState() {
     try {
       const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
@@ -1039,7 +1033,6 @@
         if (!('lastSync' in s.cloud)) s.cloud.lastSync = null;
         if (!('authError' in s.cloud)) s.cloud.authError = false;
         if (!('paused' in s.cloud)) s.cloud.paused = false;
-        // FIX: 0, а не Date.now() — пустое состояние всегда "старее" облака
         if (typeof s.lastModified !== 'number') s.lastModified = 0;
         return s;
       }
@@ -1050,7 +1043,7 @@
       orientation: 'portrait',
       cloud: { enabled: false, binId: '', masterKey: '', passphrase: '',
                lastSync: null, authError: false, paused: false },
-      lastModified: 0  // FIX: было Date.now()
+      lastModified: 0
     };
   }
 
@@ -1074,9 +1067,6 @@
     return !!(state.cloud.binId && state.cloud.masterKey && state.cloud.passphrase && state.cloud.passphrase.length >= 6);
   }
 
-  // FIX: определяем, нужно ли применять данные из облака.
-  // Если локально нет ни одного календаря — всегда применяем remote,
-  // независимо от timestamp'ов. Это решает баг "устройство 2 не видит данные".
   function shouldApplyRemote(remoteData, remoteModified) {
     const localHasData = Object.keys(state.calendars || {}).length > 0;
     const remoteHasData = remoteData && remoteData.calendars &&
@@ -1088,7 +1078,7 @@
 
   function scheduleCloudSave() {
     if (!state.cloud.enabled) return;
-    if (state.cloud.paused) return;       // FIX: пауза
+    if (state.cloud.paused) return;
     if (state.cloud.authError) return;
     if (!cloudFieldsReady()) return;
     if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
@@ -1100,7 +1090,7 @@
 
   async function cloudSaveToRemote() {
     if (!state.cloud.enabled || state.cloud.authError) return;
-    if (state.cloud.paused) return;       // FIX: пауза
+    if (state.cloud.paused) return;
     if (!cloudFieldsReady()) return;
     if (!cryptoAvailable()) { updateCloudIndicators('error'); return; }
     if (cloudSyncing) { cloudPendingSave = true; return; }
@@ -1117,7 +1107,6 @@
       const verifyJson = await verifyRes.json();
       const remote = verifyJson.record || verifyJson;
 
-      // FIX: проверяем, что в облаке, и НЕ перезаписываем непустые данные пустыми
       if (remote && typeof remote === 'object' && remote.__encrypted) {
         let remoteData;
         try {
@@ -1134,9 +1123,7 @@
         const remoteHasData = remoteData.calendars && Object.keys(remoteData.calendars).length > 0;
         const localHasData = Object.keys(state.calendars || {}).length > 0;
 
-        // FIX: не затираем облако пустыми данными
         if (!localHasData && remoteHasData) {
-          console.warn('Cloud save blocked: local empty, remote has data. Applying remote instead.');
           applyRemoteToLocal(remoteData);
           renderCurrentScreen();
           updateCloudIndicators('ok');
@@ -1177,7 +1164,6 @@
       });
       if (!saveRes.ok) throw new Error('HTTP ' + saveRes.status);
 
-      // FIX: валидируем тело ответа jsonbin — иначе бывает 200 с ошибкой
       try {
         const body = await saveRes.json();
         if (body && body.success === false) {
@@ -1192,7 +1178,6 @@
       saveLocalOnly();
       updateCloudIndicators('ok');
     } catch (e) {
-      console.warn('Cloud save failed:', e);
       updateCloudIndicators('error');
     } finally {
       cloudSyncing = false;
@@ -1239,7 +1224,7 @@
     const cloudBackup = Object.assign({}, state.cloud || {});
     cloudBackup.authError = false;
     cloudBackup.lastSync = Date.now();
-    cloudBackup.paused = state.cloud.paused;  // FIX: сохраняем паузу
+    cloudBackup.paused = state.cloud.paused;
     state = {
       calendars: remoteData.calendars || {},
       theme: remoteData.theme || 'light',
@@ -1287,7 +1272,6 @@
         el.onclick = () => openAppearanceSettings();
         return;
       }
-      // FIX: делаем значок кликабельным для паузы/возобновления
       el.onclick = toggleCloudPause;
 
       if (state.cloud.paused) {
@@ -1321,7 +1305,6 @@
     });
   }
 
-  // FIX: пауза/возобновление синхронизации
   function toggleCloudPause() {
     if (!state.cloud.enabled || !cloudFieldsReady() || state.cloud.authError) {
       openAppearanceSettings();
@@ -1331,7 +1314,6 @@
     saveLocalOnly();
     updateCloudIndicators();
     if (!state.cloud.paused) {
-      // Возобновили — сразу пытаемся синхронизироваться
       initCloud();
     }
   }
@@ -1352,7 +1334,7 @@
   async function initCloud() {
     updateCloudIndicators();
     if (!state.cloud.enabled) return;
-    if (state.cloud.paused) return;       // FIX: пауза
+    if (state.cloud.paused) return;
     if (!cloudFieldsReady()) return;
     if (!cryptoAvailable()) { updateCloudIndicators('error'); return; }
 
@@ -1374,11 +1356,9 @@
         renderCurrentScreen();
         updateCloudIndicators('ok');
       } else {
-        // локальные данные новее или непустые при пустом облаке
         state.cloud.lastSync = Date.now();
         saveLocalOnly();
         updateCloudIndicators('ok');
-        // Если в облаке пусто, а локально есть данные — отправим их наверх
         const localHasData = Object.keys(state.calendars || {}).length > 0;
         const remoteHasData = result.data && result.data.calendars &&
                               Object.keys(result.data.calendars).length > 0;
@@ -1392,7 +1372,6 @@
       state.cloud.authError = false;
       saveLocalOnly();
       updateCloudIndicators('ok');
-      // Если локально есть данные, а облако пустое — зальём их наверх
       if (Object.keys(state.calendars || {}).length > 0) {
         cloudSaveToRemote();
       }
@@ -1401,7 +1380,6 @@
     updateCloudIndicators('error');
   }
 
-  // ─── Автообновление при возврате во вкладку ─────────────────
   let cloudCheckInProgress = false;
   let lastCloudCheck = 0;
 
@@ -1409,7 +1387,7 @@
     if (cloudCheckInProgress) return;
     if (document.hidden) return;
     if (!state.cloud.enabled || state.cloud.authError || !cloudFieldsReady()) return;
-    if (state.cloud.paused) return;       // FIX: пауза
+    if (state.cloud.paused) return;
     if (!cryptoAvailable()) return;
     if (openModals.has('settingsOverlay')) return;
 
@@ -1421,7 +1399,7 @@
   }
 
   async function checkCloudForUpdates() {
-    if (state.cloud.paused) return;       // FIX: пауза
+    if (state.cloud.paused) return;
     cloudCheckInProgress = true;
     try {
       const result = await fetchRemoteData(state.cloud.binId, state.cloud.masterKey, state.cloud.passphrase);
@@ -1440,7 +1418,6 @@
         showAuthErrorNotification(result.error);
       }
     } catch (e) {
-      // тихо
     } finally {
       cloudCheckInProgress = false;
     }
@@ -1448,7 +1425,6 @@
 
   document.addEventListener('visibilitychange', maybeRefreshFromCloud);
   window.addEventListener('focus', maybeRefreshFromCloud);
-  // ───────────────────────────────────────────────────────────
 
   function getMonthData(cal, year, month) {
     const key = year + '-' + pad(month+1);
@@ -1597,8 +1573,8 @@
   }
   function setColors(theme, colors) {
     const def = THEME_DEFAULTS[theme];
-    const wb = colors.weekend || def.weekend;
-    const hb = colors.holiday || def.holiday;
+    const wb = (colors && colors.weekend) || def.weekend;
+    const hb = (colors && colors.holiday) || def.holiday;
     document.documentElement.style.setProperty('--weekend-bg', wb);
     document.documentElement.style.setProperty('--weekend-border', borderColor(wb));
     document.documentElement.style.setProperty('--holiday-bg', hb);
@@ -2101,7 +2077,6 @@
     updateCloudSetupUI();
     updateCloudIndicators();
   };
-  // ───────────────────────────────────────────────────────────
 
   function renderRatesSection() {
     const R = getEffectiveRates(currentCal, view.year, view.month);
@@ -2205,6 +2180,26 @@
     saveState(); renderScheduleMode(); renderCalendar();
   });
 
+  function renderWorkdays() {
+    const wds = currentCal.schedule.workdays || [1,2,3,4,5];
+    $('workdayChips').innerHTML = WD_LABELS.map((lbl, idx) => {
+      const val = WD_VALUES[idx];
+      return '<button class="chip' + (wds.includes(val) ? ' active' : '') + '" data-wd="' + val + '">' + lbl + '</button>';
+    }).join('');
+  }
+  $('workdayChips').addEventListener('click', e => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    const val = Number(btn.dataset.wd);
+    let wds = (currentCal.schedule.workdays || []).slice();
+    if (wds.includes(val)) wds = wds.filter(x => x !== val);
+    else wds.push(val);
+    currentCal.schedule.workdays = wds;
+    saveState();
+    renderWorkdays();
+    renderCalendar();
+  });
+
   function renderShiftFields() {
     const s = currentCal.schedule.shift;
     $('shiftPattern').value = s.pattern[0] + '/' + s.pattern[1];
@@ -2240,6 +2235,14 @@
     saveState(); updateShiftPreview(); renderCalendar();
   });
 
+  $('normPerDay').addEventListener('input', function () {
+    const v = parseFloat(this.value);
+    if (isNaN(v) || v < 0) return;
+    currentCal.schedule.normPerDay = v;
+    saveState();
+    renderCalendar();
+  });
+
   function renderPremiums() {
     const list = $('premiumsList');
     const ps = currentCal.premiums;
@@ -2269,524 +2272,888 @@
     saveState(); renderPremiums(); renderCalendar();
   };
   $('premiumsList').addEventListener('input', e => {
-    const t = e.target, id = t.dataset.id;
+    const inp = e.target;
+    const id = inp.dataset.id;
     if (!id) return;
     const p = currentCal.premiums.find(x => x.id === id);
     if (!p) return;
-    if (t.classList.contains('premium-name')) { p.name = t.value; saveState(); }
-    else if (t.classList.contains('premium-percent')) {
-      p.percent = parseFloat(t.value) || 0;
-      saveState(); updatePremiumSummary(); renderCalendar();
+    if (inp.classList.contains('premium-name')) {
+      p.name = inp.value;
+      saveState();
+    } else if (inp.classList.contains('premium-percent')) {
+      const v = parseFloat(inp.value);
+      if (isNaN(v) || v < 0) return;
+      p.percent = v;
+      saveState();
+      updatePremiumSummary();
+      renderCalendar();
+      renderList();
     }
   });
   $('premiumsList').addEventListener('click', e => {
     const btn = e.target.closest('.premium-del');
     if (!btn) return;
-    currentCal.premiums = currentCal.premiums.filter(p => p.id !== btn.dataset.id);
-    saveState(); renderPremiums(); renderCalendar();
-  });
-
-  function renderWorkdays() {
-    $('workdayChips').innerHTML = WD_VALUES.map((v, i) =>
-      '<button class="chip' + (currentCal.schedule.workdays.indexOf(v) !== -1 ? ' active' : '') + '" data-wd="' + v + '">' + WD_LABELS[i] + '</button>'
-    ).join('');
-  }
-  $('workdayChips').addEventListener('click', e => {
-    const b = e.target.closest('.chip'); if (!b) return;
-    const v = Number(b.dataset.wd);
-    const arr = currentCal.schedule.workdays;
-    const i = arr.indexOf(v);
-    if (i === -1) arr.push(v); else arr.splice(i, 1);
-    saveState(); renderWorkdays(); renderCalendar();
-  });
-  $('normPerDay').addEventListener('input', function () {
-    currentCal.schedule.normPerDay = parseFloat(this.value) || 0;
-    saveState(); renderCalendar();
-  });
-
-  $('themeChips').addEventListener('click', e => {
-    const b = e.target.closest('.chip'); if (!b) return;
-    const t = b.dataset.theme;
-    if (currentTheme() === t) return;
-    state.theme = t;
-    saveState(); applyTheme(); updateThemeChips();
-    if (currentCal) updateColorInputs();
-    renderCalendar(); renderList();
-  });
-  function updateThemeChips() {
-    const t = currentTheme();
-    document.querySelectorAll('#themeChips .chip').forEach(c => c.classList.toggle('active', c.dataset.theme === t));
-  }
-
-  function updateColorInputs() {
-    if (!currentCal) return;
-    const def = THEME_DEFAULTS[currentTheme()];
-    const wVal = currentCal.colors.weekend || def.weekend;
-    const hVal = currentCal.colors.holiday || def.holiday;
-    $('weekendColor').value = wVal;
-    $('weekendColorHex').value = wVal;
-    $('holidayColor').value = hVal;
-    $('holidayColorHex').value = hVal;
-  }
-
-  function applyColorChange(key, value) {
-    if (!currentCal) return;
-    currentCal.colors[key] = isValidHex(value) ? value : null;
+    const id = btn.dataset.id;
+    currentCal.premiums = currentCal.premiums.filter(p => p.id !== id);
     saveState();
-    applyTheme();
+    renderPremiums();
     renderCalendar();
-  }
-
-  $('weekendColor').addEventListener('input', function () {
-    const v = (this.value || '').toLowerCase();
-    $('weekendColorHex').value = v;
-    applyColorChange('weekend', v);
+    renderList();
   });
-  $('weekendColorHex').addEventListener('input', function () {
-    const v = (this.value || '').trim().toLowerCase();
-    if (isValidHex(v)) {
-      this.style.borderColor = '';
-      $('weekendColor').value = v;
-      applyColorChange('weekend', v);
-    } else {
-      this.style.borderColor = 'var(--danger-text)';
-    }
-  });
-  $('weekendColorHex').addEventListener('blur', function () {
-    this.style.borderColor = '';
-    updateColorInputs();
-  });
-  $('weekendColorHex').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') this.blur();
-  });
-
-  $('holidayColor').addEventListener('input', function () {
-    const v = (this.value || '').toLowerCase();
-    $('holidayColorHex').value = v;
-    applyColorChange('holiday', v);
-  });
-  $('holidayColorHex').addEventListener('input', function () {
-    const v = (this.value || '').trim().toLowerCase();
-    if (isValidHex(v)) {
-      this.style.borderColor = '';
-      $('holidayColor').value = v;
-      applyColorChange('holiday', v);
-    } else {
-      this.style.borderColor = 'var(--danger-text)';
-    }
-  });
-  $('holidayColorHex').addEventListener('blur', function () {
-    this.style.borderColor = '';
-    updateColorInputs();
-  });
-  $('holidayColorHex').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') this.blur();
-  });
-
-  document.querySelectorAll('[data-reset]').forEach(btn => {
-    btn.onclick = () => {
-      if (!currentCal) return;
-      currentCal.colors[btn.dataset.reset] = null;
-      saveState(); applyTheme(); updateColorInputs(); renderCalendar();
-    };
-  });
-
-  $('orientationToggle').addEventListener('click', e => {
-    const btn = e.target.closest('[data-orientation]');
-    if (!btn) return;
-    const o = btn.dataset.orientation;
-    if (currentOrientation() === o) return;
-    state.orientation = o;
-    saveState();
-    applyOrientation();
-    updateOrientationChips();
-  });
-  function updateOrientationChips() {
-    const o = currentOrientation();
-    document.querySelectorAll('#orientationToggle .orientation-btn').forEach(b => {
-      const active = b.dataset.orientation === o;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-checked', active ? 'true' : 'false');
-    });
-  }
 
   $('fillNormBtn').onclick = () => {
-    for (const d of currentDays) if (d.isWork && d.norm > 0) currentMonth.hours[d.d] = d.norm;
-    saveState(); renderCalendar();
+    const data = getMonthData(currentCal, view.year, view.month);
+    const days = computeMonth(currentCal, view.year, view.month);
+    for (const d of days) {
+      if (d.isWork) data.hours[d.d] = d.norm;
+    }
+    saveState();
+    renderCalendar();
   };
   $('clearHoursBtn').onclick = () => {
-    if (!confirm('Очистить все введённые часы за этот месяц?')) return;
-    currentMonth.hours = {}; saveState(); renderCalendar();
+    if (!confirm('Очистить все введённые часы за ' + MONTHS[view.month] + ' ' + view.year + '?')) return;
+    const data = getMonthData(currentCal, view.year, view.month);
+    data.hours = {};
+    saveState();
+    renderCalendar();
   };
   $('deleteCalBtn').onclick = () => {
+    if (!currentCal) return;
     if (!confirm('Удалить календарь «' + currentCal.name + '»? Все данные будут потеряны.')) return;
     delete state.calendars[currentCalId];
-    saveState(); navigate('/');
+    saveState();
+    closeAllModals();
+    navigate('/');
   };
 
-  function getAutoType(d) { return isScheduleRestDay(currentCal, d) ? 'dayoff' : 'work'; }
+  function openDaySettings(d) {
+    if (!currentCal) return;
+    editingDay = d;
+    const data = getMonthData(currentCal, view.year, view.month);
+    const info = data.days[d] || {};
+    const dayObj = currentDays.find(x => x.d === d);
+    if (!dayObj) return;
 
-  function updateShortenNote(dayNum) {
-    const note = $('shortenNote');
-    if (!dayNum) { note.style.display = 'none'; return; }
-    const checked = $('dayShortened').checked;
-    const dInfo = currentDays.find(x => x.d === dayNum);
-    const prev = new Date(view.year, view.month, dayNum - 1);
-    const next = new Date(view.year, view.month, dayNum + 1);
-    const parts = [];
-    if (checked) {
-      let prevIsWork = false;
-      try {
-        const pDays = computeMonth(currentCal, prev.getFullYear(), prev.getMonth());
-        const pi = pDays.find(x => x.d === prev.getDate());
-        if (pi) prevIsWork = pi.isWork;
-      } catch (e) {}
-      if (prevIsWork) parts.push({ text: '📅 Предыдущий день (' + prev.getDate() + ' ' + MONTHS_GEN[prev.getMonth()] + ') будет сокращён на 1 час', warn: false });
-      else parts.push({ text: '⚠ Предыдущий день (' + prev.getDate() + ' ' + MONTHS_GEN[prev.getMonth()] + ') — нерабочий, норма не изменится', warn: true });
-    }
-    if (dInfo && dInfo.shortened) {
-      parts.push({ text: (checked ? 'ℹ Этот день также сокращён' : 'ℹ Этот день сокращён') + ' на 1 час из-за следующего дня (' + next.getDate() + ' ' + MONTHS_GEN[next.getMonth()] + ')', warn: false });
-    }
-    if (!parts.length) { note.style.display = 'none'; note.innerHTML = ''; return; }
-    note.style.display = '';
-    note.innerHTML = parts.map(p => '<div' + (p.warn ? ' class="warn"' : '') + '>' + p.text + '</div>').join('');
-  }
+    $('dayModalTitle').textContent = 'День ' + d + ' ' + MONTHS_GEN[view.month] + ' ' + view.year;
+    let typeHint = dayObj.type === 'work' ? 'Принудительно рабочий'
+      : dayObj.type === 'dayoff' ? 'Принудительно выходной'
+      : dayObj.type === 'holiday' ? 'Праздничный день'
+      : dayObj.isSchedRest ? 'Выходной по графику' : 'Рабочий по графику';
+    $('dayModalHint').textContent = 'Тип по умолчанию: ' + typeHint + ' · Норма: ' + (dayObj.norm ? fmtH(dayObj.norm) + ' ч' : '—');
 
-  // ══════════════════════════════════════════════════════════════
-  // ─── Day settings (РЕКОНСТРУИРОВАНО) ─────────────────────────
-  // ══════════════════════════════════════════════════════════════
-  function openDaySettings(dayNum) {
-    editingDay = dayNum;
-    const info = currentMonth.days[dayNum] || {};
-    const dayInfo = currentDays.find(x => x.d === dayNum);
-    $('dayModalTitle').textContent = 'Настройки дня ' + dayNum + ' ' + MONTHS_GEN[view.month];
-    let hint = '';
-    if (dayInfo) {
-      if (dayInfo.isHoliday) hint = '🏖️ Праздник';
-      else if (dayInfo.isDayOff) hint = '🎉 Выходной';
-      else if (dayInfo.isSchedRest) hint = '😴 Нерабочий день по графику';
-      else hint = '💼 Рабочий день';
-      if (dayInfo.isSchedRest && dayInfo.type === 'work') hint = '💼 Рабочий день (изменено вручную)';
-      if (!dayInfo.isSchedRest && dayInfo.type === 'dayoff') hint = '🎉 Выходной (изменено вручную)';
-    }
-    $('dayModalHint').textContent = hint;
-    const autoType = getAutoType(new Date(view.year, view.month, dayNum));
-    const currentType = info.type || autoType;
+    const curType = dayObj.type || '';
     document.querySelectorAll('#dayTypeChips .chip').forEach(c => {
-      c.classList.toggle('active', c.dataset.type === currentType);
+      c.classList.toggle('active', c.dataset.type === curType);
     });
+
     $('dayShortened').checked = !!info.shortened;
-    $('dayExtraIncome').value = info.extraIncome || '';
+    $('dayExtraIncome').value = info.extraIncome != null ? info.extraIncome : '';
     $('dayComment').value = info.comment || '';
-    updateShortenNote(dayNum);
+
+    updateShortenNote();
     $('dayOverlay').classList.add('show');
     openModals.add('dayOverlay');
   }
 
-  document.querySelectorAll('#dayTypeChips .chip').forEach(c => {
-    c.addEventListener('click', () => {
-      document.querySelectorAll('#dayTypeChips .chip').forEach(x => x.classList.remove('active'));
-      c.classList.add('active');
-    });
+  function updateShortenNote() {
+    const note = $('shortenNote');
+    const chk = $('dayShortened').checked;
+    if (!chk || !editingDay) { note.style.display = 'none'; return; }
+    const days = currentDays;
+    const cur = days.find(x => x.d === editingDay);
+    if (!cur) { note.style.display = 'none'; return; }
+    if (editingDay === days.length) {
+      note.style.display = '';
+      note.innerHTML = '<div class="warn">Последний день месяца не может сокращать следующий день.</div>';
+    } else if (!cur.isWork) {
+      note.style.display = '';
+      note.innerHTML = '<div class="warn">Текущий день не рабочий — сокращение на 1 ч не применится к нему.</div>';
+    } else {
+      note.style.display = '';
+      note.innerHTML = '<div>Предпраздничный день: норма будет уменьшена на 1 ч (с ' + fmtH(cur.norm) + ' до ' + fmtH(Math.max(0, cur.norm - 1)) + ' ч).</div>';
+    }
+  }
+
+  $('dayTypeChips').addEventListener('click', e => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    document.querySelectorAll('#dayTypeChips .chip').forEach(c => c.classList.toggle('active', c === chip));
+    updateShortenNote();
   });
-  $('dayShortened').addEventListener('change', () => updateShortenNote(editingDay));
+
+  $('dayShortened').addEventListener('change', updateShortenNote);
 
   $('saveDayBtn').onclick = () => {
-    if (!editingDay) return;
-    const info = currentMonth.days[editingDay] || {};
-    const autoType = getAutoType(new Date(view.year, view.month, editingDay));
+    if (!currentCal || !editingDay) return;
+    const data = getMonthData(currentCal, view.year, view.month);
+    if (!data.days[editingDay]) data.days[editingDay] = {};
+    const info = data.days[editingDay];
+
     const activeChip = document.querySelector('#dayTypeChips .chip.active');
-    const selectedType = activeChip ? activeChip.dataset.type : autoType;
-    if (selectedType === autoType) delete info.type; else info.type = selectedType;
+    const type = activeChip ? activeChip.dataset.type : '';
+    if (type) info.type = type; else delete info.type;
+
     if ($('dayShortened').checked) info.shortened = true; else delete info.shortened;
-    const extra = parseFloat($('dayExtraIncome').value) || 0;
-    if (extra > 0) info.extraIncome = extra; else delete info.extraIncome;
+    const extra = parseFloat($('dayExtraIncome').value);
+    if (!isNaN(extra) && extra > 0) info.extraIncome = extra; else delete info.extraIncome;
     const comment = ($('dayComment').value || '').trim();
     if (comment) info.comment = comment; else delete info.comment;
-    if (Object.keys(info).length === 0) delete currentMonth.days[editingDay];
-    else currentMonth.days[editingDay] = info;
+
     saveState();
-    renderCalendar();
     closeModal('dayOverlay');
-    editingDay = null;
+    renderCalendar();
   };
 
-  // ─── Comment popover ─────────────────────────────────────────
-  function showCommentPopover(dayNum, btn) {
-    const dayInfo = currentDays.find(x => x.d === dayNum);
-    if (!dayInfo || !dayInfo.comment) return;
-    $('commentPopoverText').textContent = dayInfo.comment;
-    editingDay = dayNum;
+  function showCommentPopover(d, anchor) {
+    const dayObj = currentDays.find(x => x.d === d);
+    if (!dayObj || !dayObj.comment) return;
+    $('commentPopoverText').textContent = dayObj.comment;
     const pop = $('commentPopover');
     pop.classList.add('show');
-    const rect = btn.getBoundingClientRect();
-    pop.style.top = (rect.bottom + 6) + 'px';
-    let left = rect.left - 100;
-    if (left < 10) left = 10;
-    if (left + pop.offsetWidth > window.innerWidth - 10) left = window.innerWidth - pop.offsetWidth - 10;
+    const rect = anchor.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    let left = rect.left + rect.width / 2 - popRect.width / 2;
+    let top = rect.bottom + 8;
+    if (left < 8) left = 8;
+    if (left + popRect.width > window.innerWidth - 8) left = window.innerWidth - popRect.width - 8;
+    if (top + popRect.height > window.innerHeight - 8) top = rect.top - popRect.height - 8;
     pop.style.left = left + 'px';
+    pop.style.top = Math.max(8, top) + 'px';
+    $('editCommentBtn').onclick = () => {
+      hidePopover();
+      openDaySettings(d);
+    };
   }
-  function hidePopover() { $('commentPopover').classList.remove('show'); }
-  $('editCommentBtn').onclick = () => {
-    hidePopover();
-    if (editingDay) openDaySettings(editingDay);
-  };
+  function hidePopover() {
+    $('commentPopover').classList.remove('show');
+  }
   document.addEventListener('click', e => {
-    const pop = $('commentPopover');
-    if (!pop.classList.contains('show')) return;
-    if (!e.target.closest('.comment-popover') && !e.target.closest('[data-action="comment"]')) hidePopover();
+    if (!e.target.closest('#commentPopover') && !e.target.closest('[data-action="comment"]')) {
+      hidePopover();
+    }
   });
 
-  // ══════════════════════════════════════════════════════════════
-  // ─── Payments (РЕКОНСТРУИРОВАНО) ─────────────────────────────
-  // ══════════════════════════════════════════════════════════════
-  function populatePaymentDateSelects(year, month0, paidOn) {
-    const daySel = $('paymentDay'), monSel = $('paymentMonth'), yearSel = $('paymentYear');
-    if (!daySel.options.length) {
-      for (let d = 1; d <= 31; d++) {
-        const o = document.createElement('option'); o.value = d; o.textContent = d; daySel.appendChild(o);
-      }
-      MONTHS.forEach((m, i) => {
-        const o = document.createElement('option'); o.value = i; o.textContent = m; monSel.appendChild(o);
-      });
+  // ─── PAYMENTS ──────────────────────────────────────────────
+  function populatePaymentDateSelects(selectedDateStr) {
+    const dSel = $('paymentDay'), mSel = $('paymentMonth'), ySel = $('paymentYear');
+    dSel.innerHTML = Array.from({length:31}, (_,i) => '<option value="' + (i+1) + '">' + (i+1) + '</option>').join('');
+    mSel.innerHTML = MONTHS.map((m,i) => '<option value="' + i + '">' + m + '</option>').join('');
+    const cy = view.year;
+    ySel.innerHTML = [cy-1, cy, cy+1, cy+2].map(y => '<option value="' + y + '">' + y + '</option>').join('');
+
+    let y = view.year, m0 = view.month, d = Math.min(new Date(view.year, view.month+1, 0).getDate(), new Date().getDate());
+    if (view.year === now.getFullYear() && view.month === now.getMonth()) d = now.getDate();
+    const parsed = selectedDateStr ? parseDateKey(selectedDateStr) : null;
+    if (parsed) { y = parsed.year; m0 = parsed.month0; d = parsed.day; }
+
+    if (![...ySel.options].some(o => +o.value === y)) {
+      ySel.innerHTML += '<option value="' + y + '">' + y + '</option>';
     }
-    yearSel.innerHTML = '';
-    const cy = new Date().getFullYear();
-    for (let y = cy - 2; y <= cy + 1; y++) {
-      const o = document.createElement('option'); o.value = y; o.textContent = y; yearSel.appendChild(o);
-    }
-    let d, m, y;
-    if (paidOn) { const p = parseDateKey(paidOn); if (p) { d = p.day; m = p.month0; y = p.year; } }
-    if (!d) { const t = new Date(); d = t.getDate(); m = t.getMonth(); y = t.getFullYear(); }
-    daySel.value = d; monSel.value = m; yearSel.value = y;
+    ySel.value = String(y);
+    mSel.value = String(m0);
+    const dim = new Date(y, m0 + 1, 0).getDate();
+    dSel.innerHTML = Array.from({length:dim}, (_,i) => '<option value="' + (i+1) + '">' + (i+1) + '</option>').join('');
+    dSel.value = String(Math.min(d, dim));
     updatePaymentDatePreview();
   }
-  function updatePaymentDatePreview() {
-    const day = +$('paymentDay').value;
-    const month0 = +$('paymentMonth').value;
-    const year = +$('paymentYear').value;
-    if (!day || isNaN(month0) || !year) { $('paymentDatePreview').textContent = ''; return; }
-    const dim = daysInMonth(year, month0);
-    if (day > dim) $('paymentDay').value = dim;
-    const d = new Date(year, month0, Math.min(day, dim));
-    $('paymentDatePreview').textContent = d.getDate() + ' ' + MONTHS_GEN[d.getMonth()] + ' ' + d.getFullYear() + ' г.';
+
+  function getSelectedPaymentDate() {
+    const y = +$('paymentYear').value;
+    const m0 = +$('paymentMonth').value;
+    const d = +$('paymentDay').value;
+    return { year: y, month0: m0, day: d, str: dateKeyFrom(y, m0, d) };
   }
+
+  function updatePaymentDatePreview() {
+    const sel = getSelectedPaymentDate();
+    const dt = new Date(sel.year, sel.month0, sel.day);
+    const wd = WD_LABELS[(dt.getDay() + 6) % 7];
+    $('paymentDatePreview').textContent = wd + ', ' + sel.day + ' ' + MONTHS_GEN[sel.month0] + ' ' + sel.year + ' г.';
+  }
+
+  function refreshPaymentDays() {
+    const y = +$('paymentYear').value;
+    const m0 = +$('paymentMonth').value;
+    const dSel = $('paymentDay');
+    const curD = +dSel.value || 1;
+    const dim = new Date(y, m0 + 1, 0).getDate();
+    dSel.innerHTML = Array.from({length:dim}, (_,i) => '<option value="' + (i+1) + '">' + (i+1) + '</option>').join('');
+    dSel.value = String(Math.min(curD, dim));
+    updatePaymentDatePreview();
+  }
+
   ['paymentDay','paymentMonth','paymentYear'].forEach(id => {
-    $(id).addEventListener('change', updatePaymentDatePreview);
+    $(id).addEventListener('change', () => {
+      if (id !== 'paymentDay') refreshPaymentDays();
+      else updatePaymentDatePreview();
+    });
   });
 
   function openPaymentDialog(bucket, id) {
-    editingPayment = { bucket, id: id || null };
-    const parsed = parseBucket(bucket);
-    const payments = (currentCal.months[bucket] && currentCal.months[bucket].payments) || {};
-    const p = id ? (payments[id] || {}) : {};
-    $('paymentModalTitle').textContent = id ? 'Изменить выплату' : 'Новая выплата';
-    $('deletePaymentBtn').style.display = id ? '' : 'none';
-    populatePaymentDateSelects(parsed.year, parsed.month0, p.paidOn);
-    $('paymentAmount').value = p.amount || '';
-    $('paymentNote').value = p.note || '';
+    if (!currentCal) return;
+    const b = bucket || bucketKey(view.year, view.month);
+    const [by, bm] = b.split('-').map(Number);
+    const m = getMonthData(currentCal, by, bm - 1);
+    editingPayment = id ? { bucket: b, id } : { bucket: b, id: null };
+
+    if (id && m.payments && m.payments[id]) {
+      const p = m.payments[id];
+      $('paymentModalTitle').textContent = 'Изменить выплату';
+      populatePaymentDateSelects(p.paidOn || dateKeyFrom(view.year, view.month, 1));
+      $('paymentAmount').value = p.amount;
+      $('paymentNote').value = p.note || '';
+      $('deletePaymentBtn').style.display = '';
+    } else {
+      $('paymentModalTitle').textContent = 'Новая выплата';
+      const defD = Math.min(new Date(view.year, view.month + 1, 0).getDate(), now.getDate());
+      populatePaymentDateSelects(dateKeyFrom(view.year, view.month, defD));
+      const pi = getPaymentInfo();
+      $('paymentAmount').value = pi.remaining > 0 ? Math.round(pi.remaining) : '';
+      $('paymentNote').value = '';
+      $('deletePaymentBtn').style.display = 'none';
+    }
     $('paymentOverlay').classList.add('show');
     openModals.add('paymentOverlay');
   }
 
-  $('addPaymentBtn').onclick = () => {
-    openPaymentDialog(bucketKey(view.year, view.month), null);
-  };
-
-  $('savePaymentBtn').onclick = () => {
-    if (!editingPayment) return;
-    const day = +$('paymentDay').value;
-    const month0 = +$('paymentMonth').value;
-    const year = +$('paymentYear').value;
-    const amount = parseFloat($('paymentAmount').value) || 0;
-    const note = ($('paymentNote').value || '').trim();
-    const paidOn = year + '-' + pad(month0 + 1) + '-' + pad(day);
-    const parsed = parseBucket(editingPayment.bucket);
-    const m = getMonthData(currentCal, parsed.year, parsed.month0);
-    if (editingPayment.id && m.payments[editingPayment.id]) {
-      const ex = m.payments[editingPayment.id];
-      ex.paidOn = paidOn; ex.amount = amount; ex.note = note;
-    } else {
-      const newId = genId('pay_');
-      m.payments[newId] = { paidOn, amount, note };
-    }
-    saveState();
-    renderCalendar();
-    closeModal('paymentOverlay');
-    editingPayment = null;
-  };
-
-  $('deletePaymentBtn').onclick = () => {
-    if (!editingPayment || !editingPayment.id) return;
-    if (!confirm('Удалить эту выплату?')) return;
-    const parsed = parseBucket(editingPayment.bucket);
-    const m = getMonthData(currentCal, parsed.year, parsed.month0);
-    delete m.payments[editingPayment.id];
-    saveState();
-    renderCalendar();
-    closeModal('paymentOverlay');
-    editingPayment = null;
-  };
+  $('addPaymentBtn').onclick = () => openPaymentDialog(null, null);
 
   $('paymentsList').addEventListener('click', e => {
     const item = e.target.closest('.payment-item');
     if (!item) return;
-    const action = e.target.closest('[data-action]');
-    if (action && action.dataset.action === 'delete-payment') {
-      if (!confirm('Удалить эту выплату?')) return;
-      const parsed = parseBucket(item.dataset.bucket);
-      const m = getMonthData(currentCal, parsed.year, parsed.month0);
-      delete m.payments[item.dataset.id];
-      saveState();
-      renderCalendar();
+    const bucket = item.dataset.bucket;
+    const id = item.dataset.id;
+    const btn = e.target.closest('[data-action]');
+    if (btn && btn.dataset.action === 'delete-payment') {
+      e.stopPropagation();
+      deletePayment(bucket, id);
       return;
     }
-    openPaymentDialog(item.dataset.bucket, item.dataset.id);
+    openPaymentDialog(bucket, id);
   });
 
+  function deletePayment(bucket, id) {
+    const [by, bm] = bucket.split('-').map(Number);
+    const m = getMonthData(currentCal, by, bm - 1);
+    if (m.payments && m.payments[id]) {
+      delete m.payments[id];
+      saveState();
+      renderCalendar();
+    }
+  }
+
+  $('deletePaymentBtn').onclick = () => {
+    if (!editingPayment || !editingPayment.id) return;
+    deletePayment(editingPayment.bucket, editingPayment.id);
+    closeModal('paymentOverlay');
+  };
+
+  $('savePaymentBtn').onclick = () => {
+    if (!currentCal || !editingPayment) return;
+    const amount = parseFloat($('paymentAmount').value);
+    if (isNaN(amount) || amount <= 0) { alert('Введите сумму больше нуля.'); return; }
+    const sel = getSelectedPaymentDate();
+    const note = ($('paymentNote').value || '').trim();
+    const [by, bm] = editingPayment.bucket.split('-').map(Number);
+    const m = getMonthData(currentCal, by, bm - 1);
+    if (!m.payments) m.payments = {};
+    const id = editingPayment.id || genId('pay_');
+    m.payments[id] = { paidOn: sel.str, amount, note };
+    saveState();
+    closeModal('paymentOverlay');
+    renderCalendar();
+  };
+
   $('fullyPaidChk').addEventListener('change', function () {
+    if (!currentMonth) return;
     currentMonth.fullyPaidOverride = this.checked;
     saveState();
     updateSummary();
   });
 
-  // ─── Modal helpers ─────────────────────────────────────────
-  function closeModal(id) {
-    const el = $(id);
-    if (el) el.classList.remove('show');
-    openModals.delete(id);
+  // ─── SETTINGS / APPEARANCE ─────────────────────────────────
+  function updateThemeChips() {
+    document.querySelectorAll('#themeChips .chip').forEach(c =>
+      c.classList.toggle('active', c.dataset.theme === currentTheme()));
   }
-  function closeAllModals() {
-    document.querySelectorAll('.overlay.show').forEach(el => el.classList.remove('show'));
-    openModals.clear();
-    hidePopover();
+  $('themeChips').addEventListener('click', e => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    state.theme = chip.dataset.theme;
+    saveState();
+    applyTheme();
+    updateThemeChips();
+    if (currentCal) { updateColorInputs(); renderCalendar(); }
+    else renderList();
+  });
+
+  function updateOrientationChips() {
+    document.querySelectorAll('#orientationToggle .orientation-btn').forEach(b => {
+      const active = b.dataset.orientation === currentOrientation();
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
   }
-  document.querySelectorAll('[data-close]').forEach(btn => {
+  $('orientationToggle').addEventListener('click', e => {
+    const btn = e.target.closest('.orientation-btn');
+    if (!btn) return;
+    state.orientation = btn.dataset.orientation;
+    saveState();
+    applyOrientation();
+    updateOrientationChips();
+  });
+
+  function updateColorInputs() {
+    const theme = currentTheme();
+    const def = THEME_DEFAULTS[theme];
+    const wc = (currentCal.colors && currentCal.colors.weekend) || def.weekend;
+    const hc = (currentCal.colors && currentCal.colors.holiday) || def.holiday;
+    $('weekendColor').value = wc;
+    $('weekendColorHex').value = wc;
+    $('holidayColor').value = hc;
+    $('holidayColorHex').value = hc;
+  }
+  ['weekend','holiday'].forEach(type => {
+    const colInput = $(type + 'Color');
+    const hexInput = $(type + 'ColorHex');
+    colInput.addEventListener('input', () => {
+      if (!currentCal) return;
+      const val = colInput.value;
+      if (!currentCal.colors) currentCal.colors = { weekend: null, holiday: null };
+      currentCal.colors[type] = val;
+      hexInput.value = val;
+      saveState();
+      setColors(currentTheme(), currentCal.colors);
+      renderCalendar();
+    });
+    hexInput.addEventListener('input', () => {
+      if (!currentCal) return;
+      const val = hexInput.value.trim();
+      if (!isValidHex(val)) return;
+      if (!currentCal.colors) currentCal.colors = { weekend: null, holiday: null };
+      currentCal.colors[type] = val.toLowerCase();
+      colInput.value = val.toLowerCase();
+      saveState();
+      setColors(currentTheme(), currentCal.colors);
+      renderCalendar();
+    });
+  });
+  document.querySelectorAll('[data-reset]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const id = btn.dataset.close;
-      closeModal(id);
-      if (id === 'dayOverlay') editingDay = null;
-      if (id === 'paymentOverlay') editingPayment = null;
-    });
-  });
-  document.querySelectorAll('.overlay').forEach(ov => {
-    ov.addEventListener('click', e => {
-      if (e.target !== ov) return;
-      ov.classList.remove('show');
-      openModals.delete(ov.id);
-      if (ov.id === 'dayOverlay') editingDay = null;
-      if (ov.id === 'paymentOverlay') editingPayment = null;
+      if (!currentCal) return;
+      const type = btn.dataset.reset;
+      currentCal.colors[type] = null;
+      saveState();
+      updateColorInputs();
+      setColors(currentTheme(), currentCal.colors);
+      renderCalendar();
     });
   });
 
-  // ─── Export (упрощённый, реконструировано) ─────────────────
-  $('exportBtn').onclick = e => {
-    e.stopPropagation();
-    $('exportMenu').classList.toggle('show');
-  };
-  document.addEventListener('click', e => {
-    if (!e.target.closest('.export-wrap')) $('exportMenu').classList.remove('show');
-  });
-  document.querySelectorAll('[data-export]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const fmt = btn.dataset.export;
-      $('exportMenu').classList.remove('show');
-      exportCalendar(fmt);
-    });
-  });
-
-  function exportCalendar(format) {
-    const cal = document.querySelector('.calendar');
-    if (!cal) return;
-    // Простой рендер в canvas: заголовок + нормы + часы
-    const scale = 2;
-    const W = 900, H = 700;
-    const canvas = document.createElement('canvas');
-    canvas.width = W * scale;
-    canvas.height = H * scale;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(scale, scale);
-    const dark = currentTheme() === 'dark';
-    ctx.fillStyle = dark ? '#0f1216' : '#f4f5f7';
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = dark ? '#e6e8eb' : '#1b1f24';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText(currentCal.name + ' — ' + MONTHS[view.month] + ' ' + view.year, 30, 45);
-    const norm = currentDays.reduce((s, d) => s + d.norm, 0);
-    const worked = currentDays.reduce((s, d) => s + d.hours, 0);
-    const pay = currentDays.reduce((s, d) => s + d.pay, 0);
-    ctx.font = '16px sans-serif';
-    ctx.fillStyle = dark ? '#9ba3b0' : '#5b6270';
-    ctx.fillText('Норма: ' + fmtH(norm) + ' ч · Отработано: ' + fmtH(worked) + ' ч · Зарплата: ' + money(pay), 30, 78);
-    let y = 120;
-    ctx.font = '14px sans-serif';
-    for (const d of currentDays) {
-      if (y > H - 30) break;
-      ctx.fillStyle = dark ? '#e6e8eb' : '#1b1f24';
-      ctx.fillText(String(d.d).padStart(2, ' ') + '  ' + (d.hours ? fmtH(d.hours) : '—') + ' ч  ' + (d.pay ? money(d.pay) : ''), 30, y);
-      y += 22;
-    }
-    const mime = format === 'png' ? 'image/png' : 'image/jpeg';
-    canvas.toBlob(blob => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'calendar-' + view.year + '-' + pad(view.month + 1) + '.' + format;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 500);
-    }, mime, 0.92);
-  }
-
-  // ─── Backup / Restore ──────────────────────────────────────
   $('backupBtn').onclick = () => {
-    const payload = {
-      calendars: state.calendars,
-      theme: state.theme,
-      orientation: state.orientation,
-      lastModified: state.lastModified
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'salary-calendar-backup-' + formatDateInput(new Date()) + '.json';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 500);
+    a.download = 'salary-backup-' + formatDateInput(new Date()) + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   $('restoreBtn').onclick = () => $('restoreFile').click();
   $('restoreFile').addEventListener('change', function () {
-    const f = this.files && this.files[0];
-    if (!f) return;
+    const file = this.files && this.files[0];
+    if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(reader.result);
-        if (!parsed.calendars) throw new Error('Нет поля calendars');
-        if (!confirm('Заменить все данные текущими из файла? Локальные изменения будут потеряны.')) return;
-        state.calendars = parsed.calendars;
-        state.theme = parsed.theme || 'light';
-        state.orientation = parsed.orientation || 'portrait';
-        state.lastModified = parsed.lastModified || Date.now();
-        saveState();
-        applyTheme(); applyOrientation(); route();
+        if (!parsed || !parsed.calendars) throw new Error('Некорректный файл');
+        if (!confirm('Заменить все текущие данные данными из файла?')) return;
+        const cloud = state.cloud;
+        state = parsed;
+        state.cloud = Object.assign(cloud || {}, parsed.cloud || {});
+        state.lastModified = Date.now();
+        saveLocalOnly();
+        applyTheme();
+        applyOrientation();
+        closeModal('settingsOverlay');
+        route();
         alert('Данные восстановлены.');
       } catch (e) {
         alert('Ошибка чтения файла: ' + e.message);
+      } finally {
+        this.value = '';
       }
     };
-    reader.readAsText(f);
-    this.value = '';
+    reader.readAsText(file);
   });
 
-  // ─── Init ──────────────────────────────────────────────────
+  // ─── MODALS ────────────────────────────────────────────────
+  function closeModal(id) {
+    const ov = $(id);
+    if (ov) ov.classList.remove('show');
+    openModals.delete(id);
+  }
+  function closeAllModals() {
+    document.querySelectorAll('.overlay.show').forEach(ov => ov.classList.remove('show'));
+    openModals.clear();
+  }
+  document.addEventListener('click', e => {
+    const closeBtn = e.target.closest('[data-close]');
+    if (closeBtn) { closeModal(closeBtn.dataset.close); return; }
+    if (e.target.classList.contains('overlay')) {
+      const id = e.target.id;
+      if (['addCalOverlay','salarySettingsOverlay','settingsOverlay','dayOverlay','paymentOverlay'].includes(id)) {
+        closeModal(id);
+      }
+    }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      closeAllModals();
+      hidePopover();
+    }
+  });
+
+  // ─── EXPORT PNG/JPG (FIXED) ────────────────────────────────
+  const exportBtn = $('exportBtn');
+  const exportMenu = $('exportMenu');
+  exportBtn.onclick = e => {
+    e.stopPropagation();
+    exportMenu.classList.toggle('show');
+  };
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.export-wrap')) exportMenu.classList.remove('show');
+  });
+  exportMenu.addEventListener('click', e => {
+    const btn = e.target.closest('[data-export]');
+    if (!btn) return;
+    exportMenu.classList.remove('show');
+    exportCalendarImage(btn.dataset.export);
+  });
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function cssVarValue(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function fitText(ctx, text, maxWidth) {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let s = text;
+    while (s.length > 1 && ctx.measureText(s + '…').width > maxWidth) s = s.slice(0, -1);
+    return s + '…';
+  }
+
+  function exportCalendarImage(format) {
+    if (!currentCal || !currentMonth || !currentDays.length) return;
+
+    const theme = currentTheme();
+    const isDark = theme === 'dark';
+    const S = 2; // HiDPI
+    const W = 1120;
+    const padX = 28;
+    const innerW = W - padX * 2;
+
+    const colBg = cssVarValue('--bg') || (isDark ? '#0f1216' : '#f4f5f7');
+    const colCard = cssVarValue('--card') || (isDark ? '#1a1e24' : '#ffffff');
+    const colText = cssVarValue('--text') || (isDark ? '#e6e8eb' : '#1b1f24');
+    const colMuted = cssVarValue('--muted') || (isDark ? '#7b8390' : '#8b929c');
+    const colLine = cssVarValue('--line') || (isDark ? '#2a2f37' : '#e6e8ec');
+    const colAccent = cssVarValue('--accent') || (isDark ? '#5b86ff' : '#3b6ef5');
+    const colGreen = cssVarValue('--green') || (isDark ? '#3ddc84' : '#1f9d55');
+    const colNum = cssVarValue('--num-color') || (isDark ? '#9ba3b0' : '#5b6270');
+    const colPlaceholder = cssVarValue('--placeholder-color') || (isDark ? '#3a4048' : '#d6d9de');
+    const colNormLabel = cssVarValue('--normlabel-color') || (isDark ? '#5b6270' : '#b0b5bd');
+    const colHoverBg2 = cssVarValue('--hover-bg-2') || (isDark ? '#252a32' : '#f7f8fa');
+    const colPayBg = cssVarValue('--pay-bg') || (isDark ? 'rgba(61,220,132,.16)' : 'rgba(31,157,85,.14)');
+    const colWeekendBg = cssVarValue('--weekend-bg');
+    const colWeekendBorder = cssVarValue('--weekend-border');
+    const colHolidayBg = cssVarValue('--holiday-bg');
+    const colHolidayBorder = cssVarValue('--holiday-border');
+
+    // Summary stats
+    let totalNorm = 0, totalWorked = 0, totalOt = 0, totalWknd = 0, totalPay = 0;
+    for (const d of currentDays) {
+      totalNorm += d.norm;
+      totalWorked += d.hours;
+      totalOt += d.ot;
+      totalWknd += d.weekendHours;
+      totalPay += d.pay;
+    }
+    const pi = getPaymentInfo();
+
+    // Calendar grid geometry
+    const calPad = 18;
+    const gap = 8;
+    const cellW = (innerW - calPad * 2 - gap * 6) / 7;
+    const firstDow = (new Date(view.year, view.month, 1).getDay() + 6) % 7;
+    const dim = currentDays.length;
+    const totalSlots = firstDow + dim;
+    const rows = Math.ceil(totalSlots / 7);
+
+    // Row heights (support payment pills cleanly like app)
+    const rowHeights = [];
+    for (let r = 0; r < rows; r++) {
+      let maxPills = 0;
+      for (let c = 0; c < 7; c++) {
+        const idx = r * 7 + c - firstDow;
+        if (idx >= 0 && idx < dim) {
+          const day = currentDays[idx];
+          const dk = dateKeyFrom(view.year, view.month, day.d);
+          const pills = (paidOnIndex[dk] || []).length;
+          if (pills > maxPills) maxPills = pills;
+        }
+      }
+      rowHeights.push(104 + maxPills * 18);
+    }
+    const gridHeight = rowHeights.reduce((a, b) => a + b, 0) + (rows - 1) * gap;
+
+    const headerH = 76;
+    const summaryH = 86;
+    const weekdaysH = 32;
+    const calendarBlockH = calPad + weekdaysH + gridHeight + calPad;
+
+    // Clean payments block if any
+    const hasPayments = pi.entries.length > 0;
+    const paymentsBlockH = hasPayments ? (44 + pi.entries.length * 44 + 14) : 0;
+
+    const totalH = padX + headerH + summaryH + 16 + calendarBlockH + (hasPayments ? 16 + paymentsBlockH : 0) + padX;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = W * S;
+    canvas.height = totalH * S;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(S, S);
+
+    // Background
+    ctx.fillStyle = colBg;
+    ctx.fillRect(0, 0, W, totalH);
+
+    const fontStack = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+    // Header
+    let y = padX + 12;
+    ctx.fillStyle = colText;
+    ctx.font = '700 28px ' + fontStack;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const titleText = currentCal.name + ' — ' + MONTHS[view.month] + ' ' + view.year;
+    ctx.fillText(fitText(ctx, titleText, innerW), padX, y);
+    y += headerH - 12;
+
+    // Summary cards (6 in a row)
+    const sumGap = 10;
+    const statW = (innerW - sumGap * 5) / 6;
+    const statH = 76;
+    const stats = [
+      { label: 'НОРМА ЧАСОВ', val: fmtH(totalNorm), sub: ' ч' },
+      { label: 'ОТРАБОТАНО', val: fmtH(totalWorked), sub: ' из ' + fmtH(totalNorm) + ' ч' },
+      { label: 'ПЕРЕРАБОТКА', val: fmtH(totalOt), sub: ' ч' },
+      { label: 'ВЫХОДНЫЕ / ПРАЗДНИКИ', val: fmtH(totalWknd), sub: ' ч' },
+      { label: 'ЗАРПЛАТА', val: money(totalPay), sub: '', money: true },
+      { label: 'ВЫПЛАЧЕНО', val: money(pi.totalPaid), sub: pi.salary > 0 ? (pi.pct >= 99.995 ? '✓' : Math.round(pi.pct) + '%') : '—', paid: true }
+    ];
+
+    for (let i = 0; i < stats.length; i++) {
+      const st = stats[i];
+      const sx = padX + i * (statW + sumGap);
+      const sy = y;
+
+      if (st.money) {
+        const grad = ctx.createLinearGradient(sx, sy, sx + statW, sy + statH);
+        grad.addColorStop(0, '#3b6ef5');
+        grad.addColorStop(1, '#6d94ff');
+        ctx.fillStyle = grad;
+        roundRectPath(ctx, sx, sy, statW, statH, 14);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = colCard;
+        roundRectPath(ctx, sx, sy, statW, statH, 14);
+        ctx.fill();
+      }
+
+      if (st.paid) {
+        const pct = Math.max(0, Math.min(100, pi.pct));
+        if (pi.salary > 0 && pct > 0) {
+          ctx.save();
+          roundRectPath(ctx, sx, sy, statW, statH, 14);
+          ctx.clip();
+          ctx.fillStyle = paidColor(pct, theme);
+          ctx.fillRect(sx, sy, statW * (pct / 100), statH);
+          ctx.restore();
+        }
+      }
+
+      // Label
+      ctx.fillStyle = st.money ? 'rgba(255,255,255,.78)' : colMuted;
+      ctx.font = '600 9.5px ' + fontStack;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(fitText(ctx, st.label, statW - 20), sx + 12, sy + 11);
+
+      // Value
+      ctx.fillStyle = st.money ? '#ffffff' : colText;
+      ctx.font = '700 17px ' + fontStack;
+      ctx.fillText(fitText(ctx, st.val, statW - 20), sx + 12, sy + 30);
+
+      if (st.sub) {
+        ctx.fillStyle = st.paid ? colText : colMuted;
+        ctx.font = st.paid ? '700 11px ' + fontStack : '500 10px ' + fontStack;
+        const valW = Math.min(statW - 24, ctx.measureText(st.val).width);
+        if (st.paid) {
+          ctx.fillText(st.sub, sx + 12, sy + 53);
+        } else {
+          ctx.fillText(st.sub, sx + 12 + valW + 2, sy + 38);
+        }
+      }
+    }
+    y += summaryH + 16;
+
+    // Calendar card
+    const calY = y;
+    ctx.fillStyle = colCard;
+    roundRectPath(ctx, padX, calY, innerW, calendarBlockH, 16);
+    ctx.fill();
+
+    // Weekdays
+    const wdY = calY + calPad;
+    ctx.fillStyle = colMuted;
+    ctx.font = '700 11px ' + fontStack;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let c = 0; c < 7; c++) {
+      const cx = padX + calPad + c * (cellW + gap) + cellW / 2;
+      ctx.fillText(WD_LABELS[c].toUpperCase(), cx, wdY + weekdaysH / 2);
+    }
+
+    // Cells
+    let curY = wdY + weekdaysH;
+    for (let r = 0; r < rows; r++) {
+      const rowH = rowHeights[r];
+      for (let c = 0; c < 7; c++) {
+        const idx = r * 7 + c - firstDow;
+        if (idx < 0 || idx >= dim) continue;
+        const d = currentDays[idx];
+        const cx = padX + calPad + c * (cellW + gap);
+        const cy = curY;
+
+        const def = THEME_DEFAULTS[theme];
+        let bg = colCard, border = colLine, fg = colText;
+        if (d.isHoliday) {
+          bg = colHolidayBg || def.holiday;
+          border = colHolidayBorder || borderColor(bg);
+          fg = contrastText(bg);
+        } else if (d.type === 'dayoff' || (d.type === '' && d.isSchedRest)) {
+          bg = colWeekendBg || def.weekend;
+          border = colWeekendBorder || borderColor(bg);
+          fg = contrastText(bg);
+        }
+
+        ctx.fillStyle = bg;
+        roundRectPath(ctx, cx, cy, cellW, rowH, 12);
+        ctx.fill();
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        const isToday = now.getFullYear() === view.year && now.getMonth() === view.month && now.getDate() === d.d;
+
+        // Day number
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = '650 12px ' + fontStack;
+        if (isToday) {
+          ctx.fillStyle = colAccent;
+          roundRectPath(ctx, cx + 6, cy + 6, 24, 20, 6);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(String(d.d), cx + 12, cy + 9);
+        } else {
+          ctx.fillStyle = (d.isHoliday || d.type === 'dayoff' || (d.type === '' && d.isSchedRest)) ? fg : colNum;
+          ctx.fillText(String(d.d), cx + 12, cy + 9);
+        }
+
+        // Subtle badge: shortened / forced work on rest
+        let badgeText = '';
+        let badgeBg = '';
+        let badgeFg = '';
+        if (d.shortened) {
+          badgeText = '−1ч';
+          badgeBg = cssVarValue('--badge-blue-bg') || '#e2ebff';
+          badgeFg = cssVarValue('--badge-blue-text') || '#2f5bd0';
+        } else if (d.isHoliday) {
+          badgeText = 'праздник';
+          badgeBg = cssVarValue('--badge-red-bg') || '#ffe1e1';
+          badgeFg = cssVarValue('--badge-red-text') || '#c22b2b';
+        }
+        if (badgeText) {
+          ctx.font = '700 9px ' + fontStack;
+          const bw = Math.min(cellW - 12, ctx.measureText(badgeText).width + 10);
+          const bx = cx + cellW - bw - 6;
+          const by = cy + 6;
+          ctx.fillStyle = badgeBg;
+          roundRectPath(ctx, bx, by, bw, 15, 8);
+          ctx.fill();
+          ctx.fillStyle = badgeFg;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(badgeText, bx + bw / 2, by + 8);
+        }
+
+        // Hours (center)
+        const hoursY = cy + rowH * 0.48;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (d.hours) {
+          ctx.fillStyle = fg;
+          ctx.font = '700 20px ' + fontStack;
+          ctx.fillText(String(d.hours), cx + cellW / 2, hoursY);
+        } else {
+          ctx.fillStyle = colPlaceholder;
+          ctx.font = '500 20px ' + fontStack;
+          ctx.fillText('0', cx + cellW / 2, hoursY);
+        }
+
+        // Bottom row: norm & pay
+        const bottomY = cy + rowH - 19;
+        ctx.textBaseline = 'bottom';
+        ctx.textAlign = 'left';
+        if (d.isWork) {
+          ctx.fillStyle = colNormLabel;
+          ctx.font = '500 9.5px ' + fontStack;
+          ctx.fillText('норма ' + fmtH(d.norm), cx + 8, bottomY + 4);
+        }
+        if (d.pay) {
+          ctx.fillStyle = colGreen;
+          ctx.font = '700 11px ' + fontStack;
+          ctx.textAlign = 'right';
+          const payText = money(d.pay);
+          const extraOffset = d.extraIncome ? 10 : 0;
+          ctx.fillText(fitText(ctx, payText, cellW - 18 - extraOffset), cx + cellW - 8, bottomY + 4);
+          if (d.extraIncome) {
+            ctx.fillStyle = colAccent;
+            ctx.textAlign = 'right';
+            ctx.fillText('+', cx + cellW - 7, bottomY + 4);
+          }
+        }
+
+        // Payment pills (clean, no buttons)
+        const dk = dateKeyFrom(view.year, view.month, d.d);
+        const dayPayments = paidOnIndex[dk] || [];
+        if (dayPayments.length) {
+          let py = cy + rowH - 4 - (dayPayments.length * 17);
+          for (const p of dayPayments) {
+            ctx.fillStyle = colPayBg;
+            roundRectPath(ctx, cx + 6, py, cellW - 12, 15, 5);
+            ctx.fill();
+            ctx.fillStyle = colGreen;
+            ctx.font = '700 8.5px ' + fontStack;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('💵 ' + fitText(ctx, money(p.amount), cellW - 30), cx + cellW / 2, py + 8);
+            py += 17;
+          }
+        }
+      }
+      curY += rowH + gap;
+    }
+
+    y = calY + calendarBlockH;
+
+    // Payments list card (clean, no buttons)
+    if (hasPayments) {
+      y += 16;
+      const payBlockY = y;
+      ctx.fillStyle = colCard;
+      roundRectPath(ctx, padX, payBlockY, innerW, paymentsBlockH, 16);
+      ctx.fill();
+
+      ctx.fillStyle = colText;
+      ctx.font = '700 15px ' + fontStack;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText('💰 Выплаты за месяц', padX + 18, payBlockY + 16);
+
+      let py = payBlockY + 44;
+      for (const e of pi.entries) {
+        ctx.fillStyle = colHoverBg2;
+        roundRectPath(ctx, padX + 16, py, innerW - 32, 36, 10);
+        ctx.fill();
+
+        ctx.fillStyle = colMuted;
+        ctx.font = '700 12px ' + fontStack;
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        ctx.fillText(entryLabel(e), padX + 28, py + 18);
+
+        ctx.fillStyle = colGreen;
+        ctx.font = '700 14px ' + fontStack;
+        ctx.fillText(money(e.amount), padX + 130, py + 18);
+
+        if (e.note) {
+          ctx.fillStyle = colMuted;
+          ctx.font = '400 12px ' + fontStack;
+          const avail = innerW - 280;
+          ctx.fillText(fitText(ctx, e.note, avail), padX + 260, py + 18);
+        }
+        py += 44;
+      }
+    }
+
+    // Download
+    const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
+    const ext = format === 'jpg' ? 'jpg' : 'png';
+    const safeName = (currentCal.name || 'calendar').replace(/[^\wа-яА-ЯёЁ\- ]+/g, '').trim().replace(/\s+/g, '_') || 'calendar';
+    const filename = safeName + '_' + view.year + '-' + pad(view.month + 1) + '.' + ext;
+
+    const finish = blob => {
+      if (!blob) {
+        // Fallback
+        const dataUrl = canvas.toDataURL(mime, 0.92);
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = filename;
+        a.click();
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    };
+
+    if (canvas.toBlob) {
+      canvas.toBlob(finish, mime, 0.92);
+    } else {
+      finish(null);
+    }
+  }
+
+  // ─── INIT ──────────────────────────────────────────────────
   applyTheme();
   applyOrientation();
-  route();
   updateCloudIndicators();
-  // Дать DOM отрисоваться, потом запускаем сетевую инициализацию
-  setTimeout(() => initCloud(), 200);
-
+  route();
+  if (state.cloud.enabled && !state.cloud.paused && cloudFieldsReady()) {
+    setTimeout(initCloud, 300);
+  }
 })();
 </script>
 </body>
-</html>
+ </html>
