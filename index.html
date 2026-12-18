@@ -48,7 +48,8 @@
   body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;
     transition:background-color .2s,color .2s;min-height:100vh;padding-bottom:env(safe-area-inset-bottom)}
-  .app{max-width:1120px;margin:0 auto;padding:16px 14px 60px}
+  .app{max-width:1120px;margin:0 auto;padding:16px 14px 60px;transition:padding-bottom .2s}
+  body.selection-active .app{padding-bottom:160px}
 
   .list-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px;padding-top:6px}
   .list-header h1{margin:0;font-size:24px;letter-spacing:-.02em}
@@ -481,6 +482,62 @@
     line-height: 1.5;
     border-left: 3px solid var(--orange);
   }
+
+  /* ─── Selection (drag / long-press) ─────────────────────── */
+  body.selection-active .app{padding-bottom:160px}
+
+  .grid.selecting, .grid.selecting *{user-select:none!important;-webkit-user-select:none!important}
+
+  .day.selected{background:var(--input-focus-bg)!important;
+    box-shadow:inset 0 0 0 2px var(--accent), 0 0 0 1px rgba(59,110,245,.15)}
+  .day.selected .hours{color:var(--text)!important}
+
+  .num{
+    touch-action:none;
+    -webkit-touch-callout:none;
+    -webkit-user-select:none;
+  }
+
+  .selection-popup{
+    position:fixed;
+    bottom:max(20px,env(safe-area-inset-bottom));
+    left:50%;
+    transform:translateX(-50%) translateY(140%);
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:16px;
+    box-shadow:0 14px 44px rgba(0,0,0,.28);
+    padding:12px 16px;
+    z-index:40;
+    min-width:240px;
+    max-width:340px;
+    opacity:0;
+    pointer-events:none;
+    transition:transform .25s cubic-bezier(.2,.8,.2,1),opacity .2s ease;
+  }
+  .selection-popup.show{
+    transform:translateX(-50%) translateY(0);
+    opacity:1;
+    pointer-events:auto;
+  }
+  .sel-popup-header{display:flex;align-items:center;justify-content:space-between;
+    gap:10px;margin-bottom:10px}
+  .sel-popup-title{font-size:13px;font-weight:700;letter-spacing:.01em;color:var(--text)}
+  .sel-popup-close{width:26px;height:26px;border:none;background:transparent;
+    border-radius:7px;cursor:pointer;color:var(--muted);font-size:14px;
+    display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s}
+  .sel-popup-close:hover{background:var(--danger-hover-bg);color:var(--danger-text)}
+  .sel-popup-row{display:flex;align-items:center;justify-content:space-between;
+    gap:12px;padding:5px 0;font-size:13px}
+  .sel-popup-label{color:var(--muted);font-weight:550}
+  .sel-popup-value{font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+  .sel-popup-row:last-child .sel-popup-value{color:var(--green)}
+
+  @media (max-width:700px){
+    body.selection-active .app{padding-bottom:140px}
+    .selection-popup{left:8px;right:8px;transform:translateY(140%);min-width:0;max-width:none}
+    .selection-popup.show{transform:translateY(0)}
+  }
 </style>
 </head>
 <body>
@@ -805,6 +862,21 @@
   <div class="popover-actions"><button class="btn btn-small" id="editCommentBtn">Редактировать</button></div>
 </div>
 
+<div class="selection-popup" id="selectionPopup">
+  <div class="sel-popup-header">
+    <span class="sel-popup-title" id="selPopupCount">Выбрано: 0 дн.</span>
+    <button class="sel-popup-close" id="selPopupClose" aria-label="Закрыть">✕</button>
+  </div>
+  <div class="sel-popup-row">
+    <span class="sel-popup-label">Часов</span>
+    <span class="sel-popup-value" id="selPopupHours">0 ч</span>
+  </div>
+  <div class="sel-popup-row">
+    <span class="sel-popup-label">Сумма</span>
+    <span class="sel-popup-value" id="selPopupPay">0 ₽</span>
+  </div>
+</div>
+
 <script>
 (function () {
   'use strict';
@@ -852,6 +924,15 @@
     return '#' + h(r) + h(g) + h(b);
   }
   function formatDateInput(d) { return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); }
+
+  function pluralDays(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod100 >= 11 && mod100 <= 14) return 'дней';
+    if (mod10 === 1) return 'день';
+    if (mod10 >= 2 && mod10 <= 4) return 'дня';
+    return 'дней';
+  }
 
   function hexToRgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n>>16)&255,(n>>8)&255,n&255]; }
   function rgbToHex(r,g,b) { return '#' + [r,g,b].map(v => Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join(''); }
@@ -969,6 +1050,7 @@
     const decompressed = await decompressBytes(new Uint8Array(ptBuf));
     return JSON.parse(new TextDecoder().decode(decompressed));
   }
+  // ───────────────────────────────────────────────────────────
 
   function getEffectiveRates(cal, year, month) {
     const R = cal.rates;
@@ -1574,6 +1656,7 @@
       }
     } catch (e) {}
   }
+
   function setColors(theme, colors) {
     const def = THEME_DEFAULTS[theme];
     const wb = (colors && colors.weekend) || def.weekend;
@@ -1593,12 +1676,24 @@
   let paidOnIndex = {};
   const openModals = new Set();
 
+  // ─── SELECTION STATE ───────────────────────────────────────
+  let selectionMode = false;
+  let selectedDays = new Set();
+  let gestureWasSelection = false;
+  let pointerDownDay = null;
+  let longPressTimer = null;
+  let dragStartDay = null;
+  let isDragging = false;
+  let pressStartPos = null;
+  let lastRenderedViewKey = '';
+
   function navigate(hash) {
     const target = '#' + hash;
     if (location.hash === target) route();
     else location.hash = target;
   }
   function route() {
+    if (selectionMode) exitSelectionMode();
     closeAllModals();
     hidePopover();
     const hash = (location.hash || '#/').slice(1) || '/';
@@ -1645,6 +1740,11 @@
 
   function renderCalendar() {
     if (!currentCal) return;
+    const currentViewKey = view.year + '-' + view.month;
+    if (currentViewKey !== lastRenderedViewKey) {
+      if (selectionMode) exitSelectionMode();
+      lastRenderedViewKey = currentViewKey;
+    }
     currentMonth = getMonthData(currentCal, view.year, view.month);
     currentDays = computeMonth(currentCal, view.year, view.month);
     paidOnIndex = getPaidOnIndex(view.year, view.month);
@@ -1656,6 +1756,64 @@
     $('grid').innerHTML = html;
     updateSummary();
     renderPayments();
+    updateSelectionUI();
+    if (selectionMode) showSelectionPopup();
+  }
+
+  // ─── Selection functions ───────────────────────────────────
+  function enterSelectionMode(initialDays) {
+    selectionMode = true;
+    selectedDays = new Set(initialDays || []);
+    updateSelectionUI();
+  }
+
+  function exitSelectionMode() {
+    selectionMode = false;
+    selectedDays.clear();
+    gestureWasSelection = false;
+    isDragging = false;
+    updateSelectionUI();
+  }
+
+  function toggleDaySelection(day) {
+    gestureWasSelection = true;
+    if (selectedDays.has(day)) selectedDays.delete(day);
+    else selectedDays.add(day);
+    updateSelectionUI();
+    if (selectedDays.size === 0) exitSelectionMode();
+  }
+
+  function updateSelectionUI() {
+    document.querySelectorAll('#grid .day').forEach(cell => {
+      const d = Number(cell.dataset.d);
+      if (d && selectedDays.has(d)) cell.classList.add('selected');
+      else cell.classList.remove('selected');
+    });
+    const grid = $('grid');
+    if (grid) grid.classList.toggle('selecting', selectionMode || isDragging);
+    showSelectionPopup();
+  }
+
+  function showSelectionPopup() {
+    const popup = $('selectionPopup');
+    if (!popup) return;
+    if (!selectionMode || selectedDays.size === 0) {
+      popup.classList.remove('show');
+      document.body.classList.remove('selection-active');
+      return;
+    }
+    let totalHours = 0, totalPay = 0;
+    for (const day of currentDays) {
+      if (selectedDays.has(day.d)) {
+        totalHours += day.hours;
+        totalPay += day.pay;
+      }
+    }
+    $('selPopupCount').textContent = 'Выбрано: ' + selectedDays.size + ' ' + pluralDays(selectedDays.size);
+    $('selPopupHours').textContent = fmtH(totalHours) + ' ч';
+    $('selPopupPay').textContent = money(totalPay);
+    popup.classList.add('show');
+    document.body.classList.add('selection-active');
   }
 
   function dayHTML(d) {
@@ -1794,7 +1952,103 @@
     const i = inputs.indexOf(e.target);
     if (i > -1 && inputs[i+1]) inputs[i+1].focus();
   });
+
+  // ─── Selection gesture handlers ────────────────────────────
+  $('grid').addEventListener('pointerdown', e => {
+    gestureWasSelection = false;
+    longPressTimer = null;
+    isDragging = false;
+
+    if (selectionMode) {
+      const dayEl = e.target.closest('.day');
+      if (dayEl && dayEl.dataset.d) {
+        e.preventDefault();
+        toggleDaySelection(Number(dayEl.dataset.d));
+        return;
+      }
+    }
+
+    const numBtn = e.target.closest('.num');
+    if (!numBtn) return;
+    const day = Number(numBtn.dataset.d);
+    if (!day) return;
+
+    pointerDownDay = day;
+    dragStartDay = day;
+    pressStartPos = { x: e.clientX, y: e.clientY };
+
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      if (!isDragging) {
+        enterSelectionMode([day]);
+        gestureWasSelection = true;
+      }
+    }, 500);
+
+    document.addEventListener('pointermove', onDocPointerMove);
+    document.addEventListener('pointerup', onDocPointerUp);
+    document.addEventListener('pointercancel', onDocPointerUp);
+  });
+
+  function onDocPointerMove(e) {
+    if (!pointerDownDay) return;
+    const dx = e.clientX - pressStartPos.x;
+    const dy = e.clientY - pressStartPos.y;
+    if (Math.hypot(dx, dy) < 8) return;
+
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const dayEl = el && el.closest('.day');
+    if (!dayEl || !dayEl.dataset.d) return;
+    const day = Number(dayEl.dataset.d);
+
+    if (!selectionMode) enterSelectionMode([]);
+    isDragging = true;
+    gestureWasSelection = true;
+
+    selectedDays.clear();
+    const [a, b] = dragStartDay <= day ? [dragStartDay, day] : [day, dragStartDay];
+    for (let d = a; d <= b; d++) selectedDays.add(d);
+    updateSelectionUI();
+  }
+
+  function onDocPointerUp() {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    pointerDownDay = null;
+    dragStartDay = null;
+    isDragging = false;
+    document.removeEventListener('pointermove', onDocPointerMove);
+    document.removeEventListener('pointerup', onDocPointerUp);
+    document.removeEventListener('pointercancel', onDocPointerUp);
+    const grid = $('grid');
+    if (grid) grid.classList.toggle('selecting', selectionMode);
+  }
+
+  $('selPopupClose').onclick = () => exitSelectionMode();
+
+  document.addEventListener('click', e => {
+    if (!selectionMode) return;
+    const grid = $('grid');
+    if (grid && grid.contains(e.target)) return;
+    const popup = $('selectionPopup');
+    if (popup && popup.contains(e.target)) return;
+    exitSelectionMode();
+  });
+
   $('grid').addEventListener('click', e => {
+    if (selectionMode || gestureWasSelection) {
+      gestureWasSelection = false;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const a = btn.dataset.action;
@@ -1803,9 +2057,9 @@
     else if (a === 'edit-payment') openPaymentDialog(btn.dataset.bucket, btn.dataset.id);
   });
 
-  $('prevMonth').onclick = () => { if (--view.month < 0) { view.month = 11; view.year--; } renderCalendar(); };
-  $('nextMonth').onclick = () => { if (++view.month > 11) { view.month = 0; view.year++; } renderCalendar(); };
-  $('monthLabel').onclick = () => { const t = new Date(); view.year = t.getFullYear(); view.month = t.getMonth(); renderCalendar(); };
+  $('prevMonth').onclick = () => { if (selectionMode) exitSelectionMode(); if (--view.month < 0) { view.month = 11; view.year--; } renderCalendar(); };
+  $('nextMonth').onclick = () => { if (selectionMode) exitSelectionMode(); if (++view.month > 11) { view.month = 0; view.year++; } renderCalendar(); };
+  $('monthLabel').onclick = () => { if (selectionMode) exitSelectionMode(); const t = new Date(); view.year = t.getFullYear(); view.month = t.getMonth(); renderCalendar(); };
   $('backBtn').onclick = () => navigate('/');
 
   $('addCalendarBtn').onclick = () => {
@@ -2184,26 +2438,6 @@
     saveState(); renderScheduleMode(); renderCalendar();
   });
 
-  function renderWorkdays() {
-    const wds = currentCal.schedule.workdays || [1,2,3,4,5];
-    $('workdayChips').innerHTML = WD_LABELS.map((lbl, idx) => {
-      const val = WD_VALUES[idx];
-      return '<button class="chip' + (wds.includes(val) ? ' active' : '') + '" data-wd="' + val + '">' + lbl + '</button>';
-    }).join('');
-  }
-  $('workdayChips').addEventListener('click', e => {
-    const btn = e.target.closest('.chip');
-    if (!btn) return;
-    const val = Number(btn.dataset.wd);
-    let wds = (currentCal.schedule.workdays || []).slice();
-    if (wds.includes(val)) wds = wds.filter(x => x !== val);
-    else wds.push(val);
-    currentCal.schedule.workdays = wds;
-    saveState();
-    renderWorkdays();
-    renderCalendar();
-  });
-
   function renderShiftFields() {
     const s = currentCal.schedule.shift;
     $('shiftPattern').value = s.pattern[0] + '/' + s.pattern[1];
@@ -2239,14 +2473,6 @@
     saveState(); updateShiftPreview(); renderCalendar();
   });
 
-  $('normPerDay').addEventListener('input', function () {
-    const v = parseFloat(this.value);
-    if (isNaN(v) || v < 0) return;
-    currentCal.schedule.normPerDay = v;
-    saveState();
-    renderCalendar();
-  });
-
   function renderPremiums() {
     const list = $('premiumsList');
     const ps = currentCal.premiums;
@@ -2276,464 +2502,439 @@
     saveState(); renderPremiums(); renderCalendar();
   };
   $('premiumsList').addEventListener('input', e => {
-    const inp = e.target;
-    const id = inp.dataset.id;
+    const t = e.target, id = t.dataset.id;
     if (!id) return;
     const p = currentCal.premiums.find(x => x.id === id);
     if (!p) return;
-    if (inp.classList.contains('premium-name')) {
-      p.name = inp.value;
-      saveState();
-    } else if (inp.classList.contains('premium-percent')) {
-      const v = parseFloat(inp.value);
-      if (isNaN(v) || v < 0) return;
-      p.percent = v;
-      saveState();
-      updatePremiumSummary();
-      renderCalendar();
-      renderList();
+    if (t.classList.contains('premium-name')) { p.name = t.value; saveState(); }
+    else if (t.classList.contains('premium-percent')) {
+      p.percent = parseFloat(t.value) || 0;
+      saveState(); updatePremiumSummary(); renderCalendar();
     }
   });
   $('premiumsList').addEventListener('click', e => {
     const btn = e.target.closest('.premium-del');
     if (!btn) return;
-    const id = btn.dataset.id;
-    currentCal.premiums = currentCal.premiums.filter(p => p.id !== id);
-    saveState();
-    renderPremiums();
-    renderCalendar();
-    renderList();
+    currentCal.premiums = currentCal.premiums.filter(p => p.id !== btn.dataset.id);
+    saveState(); renderPremiums(); renderCalendar();
   });
 
-  $('fillNormBtn').onclick = () => {
-    const data = getMonthData(currentCal, view.year, view.month);
-    const days = computeMonth(currentCal, view.year, view.month);
-    for (const d of days) {
-      if (d.isWork) data.hours[d.d] = d.norm;
-    }
+  function renderWorkdays() {
+    $('workdayChips').innerHTML = WD_VALUES.map((v, i) =>
+      '<button class="chip' + (currentCal.schedule.workdays.indexOf(v) !== -1 ? ' active' : '') + '" data-wd="' + v + '">' + WD_LABELS[i] + '</button>'
+    ).join('');
+  }
+  $('workdayChips').addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    const v = Number(b.dataset.wd);
+    const arr = currentCal.schedule.workdays;
+    const i = arr.indexOf(v);
+    if (i === -1) arr.push(v); else arr.splice(i, 1);
+    saveState(); renderWorkdays(); renderCalendar();
+  });
+  $('normPerDay').addEventListener('input', function () {
+    currentCal.schedule.normPerDay = parseFloat(this.value) || 0;
+    saveState(); renderCalendar();
+  });
+
+  $('themeChips').addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    const t = b.dataset.theme;
+    if (currentTheme() === t) return;
+    state.theme = t;
+    saveState(); applyTheme(); updateThemeChips();
+    if (currentCal) updateColorInputs();
+    renderCalendar(); renderList();
+  });
+  function updateThemeChips() {
+    const t = currentTheme();
+    document.querySelectorAll('#themeChips .chip').forEach(c => c.classList.toggle('active', c.dataset.theme === t));
+  }
+
+  function updateColorInputs() {
+    if (!currentCal) return;
+    const def = THEME_DEFAULTS[currentTheme()];
+    const wVal = currentCal.colors.weekend || def.weekend;
+    const hVal = currentCal.colors.holiday || def.holiday;
+    $('weekendColor').value = wVal;
+    $('weekendColorHex').value = wVal;
+    $('holidayColor').value = hVal;
+    $('holidayColorHex').value = hVal;
+  }
+
+  function applyColorChange(key, value) {
+    if (!currentCal) return;
+    currentCal.colors[key] = isValidHex(value) ? value : null;
     saveState();
+    applyTheme();
     renderCalendar();
+  }
+
+  $('weekendColor').addEventListener('input', function () {
+    const v = (this.value || '').toLowerCase();
+    $('weekendColorHex').value = v;
+    applyColorChange('weekend', v);
+  });
+  $('weekendColorHex').addEventListener('input', function () {
+    const v = (this.value || '').trim().toLowerCase();
+    if (isValidHex(v)) {
+      this.style.borderColor = '';
+      $('weekendColor').value = v;
+      applyColorChange('weekend', v);
+    } else {
+      this.style.borderColor = 'var(--danger-text)';
+    }
+  });
+  $('weekendColorHex').addEventListener('blur', function () {
+    this.style.borderColor = '';
+    updateColorInputs();
+  });
+  $('weekendColorHex').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') this.blur();
+  });
+
+  $('holidayColor').addEventListener('input', function () {
+    const v = (this.value || '').toLowerCase();
+    $('holidayColorHex').value = v;
+    applyColorChange('holiday', v);
+  });
+  $('holidayColorHex').addEventListener('input', function () {
+    const v = (this.value || '').trim().toLowerCase();
+    if (isValidHex(v)) {
+      this.style.borderColor = '';
+      $('holidayColor').value = v;
+      applyColorChange('holiday', v);
+    } else {
+      this.style.borderColor = 'var(--danger-text)';
+    }
+  });
+  $('holidayColorHex').addEventListener('blur', function () {
+    this.style.borderColor = '';
+    updateColorInputs();
+  });
+  $('holidayColorHex').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') this.blur();
+  });
+
+  document.querySelectorAll('[data-reset]').forEach(btn => {
+    btn.onclick = () => {
+      if (!currentCal) return;
+      currentCal.colors[btn.dataset.reset] = null;
+      saveState(); applyTheme(); updateColorInputs(); renderCalendar();
+    };
+  });
+
+  $('orientationToggle').addEventListener('click', e => {
+    const btn = e.target.closest('[data-orientation]');
+    if (!btn) return;
+    const o = btn.dataset.orientation;
+    if (currentOrientation() === o) return;
+    state.orientation = o;
+    saveState();
+    applyOrientation();
+    updateOrientationChips();
+  });
+  function updateOrientationChips() {
+    const o = currentOrientation();
+    document.querySelectorAll('#orientationToggle .orientation-btn').forEach(b => {
+      const active = b.dataset.orientation === o;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  $('fillNormBtn').onclick = () => {
+    for (const d of currentDays) if (d.isWork && d.norm > 0) currentMonth.hours[d.d] = d.norm;
+    saveState(); renderCalendar();
   };
   $('clearHoursBtn').onclick = () => {
-    if (!confirm('Очистить все введённые часы за ' + MONTHS[view.month] + ' ' + view.year + '?')) return;
-    const data = getMonthData(currentCal, view.year, view.month);
-    data.hours = {};
-    saveState();
-    renderCalendar();
+    if (!confirm('Очистить все введённые часы за этот месяц?')) return;
+    currentMonth.hours = {}; saveState(); renderCalendar();
   };
   $('deleteCalBtn').onclick = () => {
-    if (!currentCal) return;
     if (!confirm('Удалить календарь «' + currentCal.name + '»? Все данные будут потеряны.')) return;
     delete state.calendars[currentCalId];
-    saveState();
-    closeAllModals();
-    navigate('/');
+    saveState(); navigate('/');
   };
 
-  function openDaySettings(d) {
-    if (!currentCal) return;
-    editingDay = d;
-    const data = getMonthData(currentCal, view.year, view.month);
-    const info = data.days[d] || {};
-    const dayObj = currentDays.find(x => x.d === d);
-    if (!dayObj) return;
+  function getAutoType(d) { return isScheduleRestDay(currentCal, d) ? 'dayoff' : 'work'; }
 
-    $('dayModalTitle').textContent = 'День ' + d + ' ' + MONTHS_GEN[view.month] + ' ' + view.year;
-    let typeHint = dayObj.type === 'work' ? 'Принудительно рабочий'
-      : dayObj.type === 'dayoff' ? 'Принудительно выходной'
-      : dayObj.type === 'holiday' ? 'Праздничный день'
-      : dayObj.isSchedRest ? 'Выходной по графику' : 'Рабочий по графику';
-    $('dayModalHint').textContent = 'Тип по умолчанию: ' + typeHint + ' · Норма: ' + (dayObj.norm ? fmtH(dayObj.norm) + ' ч' : '—');
+  function updateShortenNote(dayNum) {
+    const note = $('shortenNote');
+    if (!dayNum) { note.style.display = 'none'; return; }
+    const checked = $('dayShortened').checked;
+    const dInfo = currentDays.find(x => x.d === dayNum);
+    const prev = new Date(view.year, view.month, dayNum - 1);
+    const next = new Date(view.year, view.month, dayNum + 1);
+    const parts = [];
+    if (checked) {
+      let prevIsWork = false;
+      try {
+        const pDays = computeMonth(currentCal, prev.getFullYear(), prev.getMonth());
+        const pi = pDays.find(x => x.d === prev.getDate());
+        if (pi) prevIsWork = pi.isWork;
+      } catch (e) {}
+      if (prevIsWork) parts.push({ text: '📅 Предыдущий день (' + prev.getDate() + ' ' + MONTHS_GEN[prev.getMonth()] + ') будет сокращён на 1 час', warn: false });
+      else parts.push({ text: '⚠ Предыдущий день (' + prev.getDate() + ' ' + MONTHS_GEN[prev.getMonth()] + ') — нерабочий, норма не изменится', warn: true });
+    }
+    if (dInfo && dInfo.shortened) {
+      parts.push({ text: (checked ? 'ℹ Этот день также сокращён' : 'ℹ Этот день сокращён') + ' на 1 час из-за следующего дня (' + next.getDate() + ' ' + MONTHS_GEN[next.getMonth()] + ')', warn: false });
+    }
+    if (!parts.length) { note.style.display = 'none'; note.innerHTML = ''; return; }
+    note.style.display = '';
+    note.innerHTML = parts.map(p => '<div' + (p.warn ? ' class="warn"' : '') + '>' + p.text + '</div>').join('');
+  }
 
-    const curType = dayObj.type || '';
+  // ══════════════════════════════════════════════════════════════
+  // ─── Day settings ────────────────────────────────────────────
+  // ══════════════════════════════════════════════════════════════
+  function openDaySettings(dayNum) {
+    editingDay = dayNum;
+    const info = currentMonth.days[dayNum] || {};
+    const dayInfo = currentDays.find(x => x.d === dayNum);
+    $('dayModalTitle').textContent = 'Настройки дня ' + dayNum + ' ' + MONTHS_GEN[view.month];
+    let hint = '';
+    if (dayInfo) {
+      if (dayInfo.isHoliday) hint = '🏖️ Праздник';
+      else if (dayInfo.isDayOff) hint = '🎉 Выходной';
+      else if (dayInfo.isSchedRest) hint = '😴 Нерабочий день по графику';
+      else hint = '💼 Рабочий день';
+      if (dayInfo.isSchedRest && dayInfo.type === 'work') hint = '💼 Рабочий день (изменено вручную)';
+      if (!dayInfo.isSchedRest && dayInfo.type === 'dayoff') hint = '🎉 Выходной (изменено вручную)';
+    }
+    $('dayModalHint').textContent = hint;
+    const autoType = getAutoType(new Date(view.year, view.month, dayNum));
+    const currentType = info.type || autoType;
     document.querySelectorAll('#dayTypeChips .chip').forEach(c => {
-      c.classList.toggle('active', c.dataset.type === curType);
+      c.classList.toggle('active', c.dataset.type === currentType);
     });
-
     $('dayShortened').checked = !!info.shortened;
-    $('dayExtraIncome').value = info.extraIncome != null ? info.extraIncome : '';
+    $('dayExtraIncome').value = info.extraIncome || '';
     $('dayComment').value = info.comment || '';
-
-    updateShortenNote();
+    updateShortenNote(dayNum);
     $('dayOverlay').classList.add('show');
     openModals.add('dayOverlay');
   }
 
-  function updateShortenNote() {
-    const note = $('shortenNote');
-    const chk = $('dayShortened').checked;
-    if (!chk || !editingDay) { note.style.display = 'none'; return; }
-    const days = currentDays;
-    const cur = days.find(x => x.d === editingDay);
-    if (!cur) { note.style.display = 'none'; return; }
-    if (editingDay === days.length) {
-      note.style.display = '';
-      note.innerHTML = '<div class="warn">Последний день месяца не может сокращать следующий день.</div>';
-    } else if (!cur.isWork) {
-      note.style.display = '';
-      note.innerHTML = '<div class="warn">Текущий день не рабочий — сокращение на 1 ч не применится к нему.</div>';
-    } else {
-      note.style.display = '';
-      note.innerHTML = '<div>Предпраздничный день: норма будет уменьшена на 1 ч (с ' + fmtH(cur.norm) + ' до ' + fmtH(Math.max(0, cur.norm - 1)) + ' ч).</div>';
-    }
-  }
-
-  $('dayTypeChips').addEventListener('click', e => {
-    const chip = e.target.closest('.chip');
-    if (!chip) return;
-    document.querySelectorAll('#dayTypeChips .chip').forEach(c => c.classList.toggle('active', c === chip));
-    updateShortenNote();
+  document.querySelectorAll('#dayTypeChips .chip').forEach(c => {
+    c.addEventListener('click', () => {
+      document.querySelectorAll('#dayTypeChips .chip').forEach(x => x.classList.remove('active'));
+      c.classList.add('active');
+    });
   });
-
-  $('dayShortened').addEventListener('change', updateShortenNote);
+  $('dayShortened').addEventListener('change', () => updateShortenNote(editingDay));
 
   $('saveDayBtn').onclick = () => {
-    if (!currentCal || !editingDay) return;
-    const data = getMonthData(currentCal, view.year, view.month);
-    if (!data.days[editingDay]) data.days[editingDay] = {};
-    const info = data.days[editingDay];
-
+    if (!editingDay) return;
+    const info = currentMonth.days[editingDay] || {};
+    const autoType = getAutoType(new Date(view.year, view.month, editingDay));
     const activeChip = document.querySelector('#dayTypeChips .chip.active');
-    const type = activeChip ? activeChip.dataset.type : '';
-    if (type) info.type = type; else delete info.type;
-
+    const selectedType = activeChip ? activeChip.dataset.type : autoType;
+    if (selectedType === autoType) delete info.type; else info.type = selectedType;
     if ($('dayShortened').checked) info.shortened = true; else delete info.shortened;
-    const extra = parseFloat($('dayExtraIncome').value);
-    if (!isNaN(extra) && extra > 0) info.extraIncome = extra; else delete info.extraIncome;
+    const extra = parseFloat($('dayExtraIncome').value) || 0;
+    if (extra > 0) info.extraIncome = extra; else delete info.extraIncome;
     const comment = ($('dayComment').value || '').trim();
     if (comment) info.comment = comment; else delete info.comment;
-
+    if (Object.keys(info).length === 0) delete currentMonth.days[editingDay];
+    else currentMonth.days[editingDay] = info;
     saveState();
-    closeModal('dayOverlay');
     renderCalendar();
+    closeModal('dayOverlay');
+    editingDay = null;
   };
 
-  function showCommentPopover(d, anchor) {
-    const dayObj = currentDays.find(x => x.d === d);
-    if (!dayObj || !dayObj.comment) return;
-    $('commentPopoverText').textContent = dayObj.comment;
+  // ─── Comment popover ─────────────────────────────────────────
+  function showCommentPopover(dayNum, btn) {
+    const dayInfo = currentDays.find(x => x.d === dayNum);
+    if (!dayInfo || !dayInfo.comment) return;
+    $('commentPopoverText').textContent = dayInfo.comment;
+    editingDay = dayNum;
     const pop = $('commentPopover');
     pop.classList.add('show');
-    const rect = anchor.getBoundingClientRect();
-    const popRect = pop.getBoundingClientRect();
-    let left = rect.left + rect.width / 2 - popRect.width / 2;
-    let top = rect.bottom + 8;
-    if (left < 8) left = 8;
-    if (left + popRect.width > window.innerWidth - 8) left = window.innerWidth - popRect.width - 8;
-    if (top + popRect.height > window.innerHeight - 8) top = rect.top - popRect.height - 8;
+    const rect = btn.getBoundingClientRect();
+    pop.style.top = (rect.bottom + 6) + 'px';
+    let left = rect.left - 100;
+    if (left < 10) left = 10;
+    if (left + pop.offsetWidth > window.innerWidth - 10) left = window.innerWidth - pop.offsetWidth - 10;
     pop.style.left = left + 'px';
-    pop.style.top = Math.max(8, top) + 'px';
-    $('editCommentBtn').onclick = () => {
-      hidePopover();
-      openDaySettings(d);
-    };
   }
-  function hidePopover() {
-    $('commentPopover').classList.remove('show');
-  }
+  function hidePopover() { $('commentPopover').classList.remove('show'); }
+  $('editCommentBtn').onclick = () => {
+    hidePopover();
+    if (editingDay) openDaySettings(editingDay);
+  };
   document.addEventListener('click', e => {
-    if (!e.target.closest('#commentPopover') && !e.target.closest('[data-action="comment"]')) {
-      hidePopover();
-    }
+    const pop = $('commentPopover');
+    if (!pop.classList.contains('show')) return;
+    if (!e.target.closest('.comment-popover') && !e.target.closest('[data-action="comment"]')) hidePopover();
   });
 
-  // ─── PAYMENTS ──────────────────────────────────────────────
-  function populatePaymentDateSelects(selectedDateStr) {
-    const dSel = $('paymentDay'), mSel = $('paymentMonth'), ySel = $('paymentYear');
-    dSel.innerHTML = Array.from({length:31}, (_,i) => '<option value="' + (i+1) + '">' + (i+1) + '</option>').join('');
-    mSel.innerHTML = MONTHS.map((m,i) => '<option value="' + i + '">' + m + '</option>').join('');
-    const cy = view.year;
-    ySel.innerHTML = [cy-1, cy, cy+1, cy+2].map(y => '<option value="' + y + '">' + y + '</option>').join('');
-
-    let y = view.year, m0 = view.month, d = Math.min(new Date(view.year, view.month+1, 0).getDate(), new Date().getDate());
-    if (view.year === now.getFullYear() && view.month === now.getMonth()) d = now.getDate();
-    const parsed = selectedDateStr ? parseDateKey(selectedDateStr) : null;
-    if (parsed) { y = parsed.year; m0 = parsed.month0; d = parsed.day; }
-
-    if (![...ySel.options].some(o => +o.value === y)) {
-      ySel.innerHTML += '<option value="' + y + '">' + y + '</option>';
+  // ══════════════════════════════════════════════════════════════
+  // ─── Payments ────────────────────────────────────────────────
+  // ══════════════════════════════════════════════════════════════
+  function populatePaymentDateSelects(year, month0, paidOn) {
+    const daySel = $('paymentDay'), monSel = $('paymentMonth'), yearSel = $('paymentYear');
+    if (!daySel.options.length) {
+      for (let d = 1; d <= 31; d++) {
+        const o = document.createElement('option'); o.value = d; o.textContent = d; daySel.appendChild(o);
+      }
+      MONTHS.forEach((m, i) => {
+        const o = document.createElement('option'); o.value = i; o.textContent = m; monSel.appendChild(o);
+      });
     }
-    ySel.value = String(y);
-    mSel.value = String(m0);
-    const dim = new Date(y, m0 + 1, 0).getDate();
-    dSel.innerHTML = Array.from({length:dim}, (_,i) => '<option value="' + (i+1) + '">' + (i+1) + '</option>').join('');
-    dSel.value = String(Math.min(d, dim));
+    yearSel.innerHTML = '';
+    const cy = new Date().getFullYear();
+    for (let y = cy - 2; y <= cy + 1; y++) {
+      const o = document.createElement('option'); o.value = y; o.textContent = y; yearSel.appendChild(o);
+    }
+    let d, m, y;
+    if (paidOn) { const p = parseDateKey(paidOn); if (p) { d = p.day; m = p.month0; y = p.year; } }
+    if (!d) { const t = new Date(); d = t.getDate(); m = t.getMonth(); y = t.getFullYear(); }
+    daySel.value = d; monSel.value = m; yearSel.value = y;
     updatePaymentDatePreview();
   }
-
-  function getSelectedPaymentDate() {
-    const y = +$('paymentYear').value;
-    const m0 = +$('paymentMonth').value;
-    const d = +$('paymentDay').value;
-    return { year: y, month0: m0, day: d, str: dateKeyFrom(y, m0, d) };
-  }
-
   function updatePaymentDatePreview() {
-    const sel = getSelectedPaymentDate();
-    const dt = new Date(sel.year, sel.month0, sel.day);
-    const wd = WD_LABELS[(dt.getDay() + 6) % 7];
-    $('paymentDatePreview').textContent = wd + ', ' + sel.day + ' ' + MONTHS_GEN[sel.month0] + ' ' + sel.year + ' г.';
+    const day = +$('paymentDay').value;
+    const month0 = +$('paymentMonth').value;
+    const year = +$('paymentYear').value;
+    if (!day || isNaN(month0) || !year) { $('paymentDatePreview').textContent = ''; return; }
+    const dim = daysInMonth(year, month0);
+    if (day > dim) $('paymentDay').value = dim;
+    const d = new Date(year, month0, Math.min(day, dim));
+    $('paymentDatePreview').textContent = d.getDate() + ' ' + MONTHS_GEN[d.getMonth()] + ' ' + d.getFullYear() + ' г.';
   }
-
-  function refreshPaymentDays() {
-    const y = +$('paymentYear').value;
-    const m0 = +$('paymentMonth').value;
-    const dSel = $('paymentDay');
-    const curD = +dSel.value || 1;
-    const dim = new Date(y, m0 + 1, 0).getDate();
-    dSel.innerHTML = Array.from({length:dim}, (_,i) => '<option value="' + (i+1) + '">' + (i+1) + '</option>').join('');
-    dSel.value = String(Math.min(curD, dim));
-    updatePaymentDatePreview();
-  }
-
   ['paymentDay','paymentMonth','paymentYear'].forEach(id => {
-    $(id).addEventListener('change', () => {
-      if (id !== 'paymentDay') refreshPaymentDays();
-      else updatePaymentDatePreview();
-    });
+    $(id).addEventListener('change', updatePaymentDatePreview);
   });
 
   function openPaymentDialog(bucket, id) {
-    if (!currentCal) return;
-    const b = bucket || bucketKey(view.year, view.month);
-    const [by, bm] = b.split('-').map(Number);
-    const m = getMonthData(currentCal, by, bm - 1);
-    editingPayment = id ? { bucket: b, id } : { bucket: b, id: null };
-
-    if (id && m.payments && m.payments[id]) {
-      const p = m.payments[id];
-      $('paymentModalTitle').textContent = 'Изменить выплату';
-      populatePaymentDateSelects(p.paidOn || dateKeyFrom(view.year, view.month, 1));
-      $('paymentAmount').value = p.amount;
-      $('paymentNote').value = p.note || '';
-      $('deletePaymentBtn').style.display = '';
-    } else {
-      $('paymentModalTitle').textContent = 'Новая выплата';
-      const defD = Math.min(new Date(view.year, view.month + 1, 0).getDate(), now.getDate());
-      populatePaymentDateSelects(dateKeyFrom(view.year, view.month, defD));
-      const pi = getPaymentInfo();
-      $('paymentAmount').value = pi.remaining > 0 ? Math.round(pi.remaining) : '';
-      $('paymentNote').value = '';
-      $('deletePaymentBtn').style.display = 'none';
-    }
+    editingPayment = { bucket, id: id || null };
+    const parsed = parseBucket(bucket);
+    const payments = (currentCal.months[bucket] && currentCal.months[bucket].payments) || {};
+    const p = id ? (payments[id] || {}) : {};
+    $('paymentModalTitle').textContent = id ? 'Изменить выплату' : 'Новая выплата';
+    $('deletePaymentBtn').style.display = id ? '' : 'none';
+    populatePaymentDateSelects(parsed.year, parsed.month0, p.paidOn);
+    $('paymentAmount').value = p.amount || '';
+    $('paymentNote').value = p.note || '';
     $('paymentOverlay').classList.add('show');
     openModals.add('paymentOverlay');
   }
 
-  $('addPaymentBtn').onclick = () => openPaymentDialog(null, null);
+  $('addPaymentBtn').onclick = () => {
+    openPaymentDialog(bucketKey(view.year, view.month), null);
+  };
+
+  $('savePaymentBtn').onclick = () => {
+    if (!editingPayment) return;
+    const day = +$('paymentDay').value;
+    const month0 = +$('paymentMonth').value;
+    const year = +$('paymentYear').value;
+    const amount = parseFloat($('paymentAmount').value) || 0;
+    const note = ($('paymentNote').value || '').trim();
+    const paidOn = year + '-' + pad(month0 + 1) + '-' + pad(day);
+    const parsed = parseBucket(editingPayment.bucket);
+    const m = getMonthData(currentCal, parsed.year, parsed.month0);
+    if (editingPayment.id && m.payments[editingPayment.id]) {
+      const ex = m.payments[editingPayment.id];
+      ex.paidOn = paidOn; ex.amount = amount; ex.note = note;
+    } else {
+      const newId = genId('pay_');
+      m.payments[newId] = { paidOn, amount, note };
+    }
+    saveState();
+    renderCalendar();
+    closeModal('paymentOverlay');
+    editingPayment = null;
+  };
+
+  $('deletePaymentBtn').onclick = () => {
+    if (!editingPayment || !editingPayment.id) return;
+    if (!confirm('Удалить эту выплату?')) return;
+    const parsed = parseBucket(editingPayment.bucket);
+    const m = getMonthData(currentCal, parsed.year, parsed.month0);
+    delete m.payments[editingPayment.id];
+    saveState();
+    renderCalendar();
+    closeModal('paymentOverlay');
+    editingPayment = null;
+  };
 
   $('paymentsList').addEventListener('click', e => {
     const item = e.target.closest('.payment-item');
     if (!item) return;
-    const bucket = item.dataset.bucket;
-    const id = item.dataset.id;
-    const btn = e.target.closest('[data-action]');
-    if (btn && btn.dataset.action === 'delete-payment') {
-      e.stopPropagation();
-      deletePayment(bucket, id);
-      return;
-    }
-    openPaymentDialog(bucket, id);
-  });
-
-  function deletePayment(bucket, id) {
-    const [by, bm] = bucket.split('-').map(Number);
-    const m = getMonthData(currentCal, by, bm - 1);
-    if (m.payments && m.payments[id]) {
-      delete m.payments[id];
+    const action = e.target.closest('[data-action]');
+    if (action && action.dataset.action === 'delete-payment') {
+      if (!confirm('Удалить эту выплату?')) return;
+      const parsed = parseBucket(item.dataset.bucket);
+      const m = getMonthData(currentCal, parsed.year, parsed.month0);
+      delete m.payments[item.dataset.id];
       saveState();
       renderCalendar();
+      return;
     }
-  }
-
-  $('deletePaymentBtn').onclick = () => {
-    if (!editingPayment || !editingPayment.id) return;
-    deletePayment(editingPayment.bucket, editingPayment.id);
-    closeModal('paymentOverlay');
-  };
-
-  $('savePaymentBtn').onclick = () => {
-    if (!currentCal || !editingPayment) return;
-    const amount = parseFloat($('paymentAmount').value);
-    if (isNaN(amount) || amount <= 0) { alert('Введите сумму больше нуля.'); return; }
-    const sel = getSelectedPaymentDate();
-    const note = ($('paymentNote').value || '').trim();
-    const [by, bm] = editingPayment.bucket.split('-').map(Number);
-    const m = getMonthData(currentCal, by, bm - 1);
-    if (!m.payments) m.payments = {};
-    const id = editingPayment.id || genId('pay_');
-    m.payments[id] = { paidOn: sel.str, amount, note };
-    saveState();
-    closeModal('paymentOverlay');
-    renderCalendar();
-  };
+    openPaymentDialog(item.dataset.bucket, item.dataset.id);
+  });
 
   $('fullyPaidChk').addEventListener('change', function () {
-    if (!currentMonth) return;
     currentMonth.fullyPaidOverride = this.checked;
     saveState();
     updateSummary();
   });
 
-  // ─── SETTINGS / APPEARANCE ─────────────────────────────────
-  function updateThemeChips() {
-    document.querySelectorAll('#themeChips .chip').forEach(c =>
-      c.classList.toggle('active', c.dataset.theme === currentTheme()));
-  }
-  $('themeChips').addEventListener('click', e => {
-    const chip = e.target.closest('.chip');
-    if (!chip) return;
-    state.theme = chip.dataset.theme;
-    saveState();
-    applyTheme();
-    updateThemeChips();
-    if (currentCal) { updateColorInputs(); renderCalendar(); }
-    else renderList();
-  });
-
-  function updateOrientationChips() {
-    document.querySelectorAll('#orientationToggle .orientation-btn').forEach(b => {
-      const active = b.dataset.orientation === currentOrientation();
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-checked', active ? 'true' : 'false');
-    });
-  }
-  $('orientationToggle').addEventListener('click', e => {
-    const btn = e.target.closest('.orientation-btn');
-    if (!btn) return;
-    state.orientation = btn.dataset.orientation;
-    saveState();
-    applyOrientation();
-    updateOrientationChips();
-  });
-
-  function updateColorInputs() {
-    const theme = currentTheme();
-    const def = THEME_DEFAULTS[theme];
-    const wc = (currentCal.colors && currentCal.colors.weekend) || def.weekend;
-    const hc = (currentCal.colors && currentCal.colors.holiday) || def.holiday;
-    $('weekendColor').value = wc;
-    $('weekendColorHex').value = wc;
-    $('holidayColor').value = hc;
-    $('holidayColorHex').value = hc;
-  }
-  ['weekend','holiday'].forEach(type => {
-    const colInput = $(type + 'Color');
-    const hexInput = $(type + 'ColorHex');
-    colInput.addEventListener('input', () => {
-      if (!currentCal) return;
-      const val = colInput.value;
-      if (!currentCal.colors) currentCal.colors = { weekend: null, holiday: null };
-      currentCal.colors[type] = val;
-      hexInput.value = val;
-      saveState();
-      setColors(currentTheme(), currentCal.colors);
-      renderCalendar();
-    });
-    hexInput.addEventListener('input', () => {
-      if (!currentCal) return;
-      const val = hexInput.value.trim();
-      if (!isValidHex(val)) return;
-      if (!currentCal.colors) currentCal.colors = { weekend: null, holiday: null };
-      currentCal.colors[type] = val.toLowerCase();
-      colInput.value = val.toLowerCase();
-      saveState();
-      setColors(currentTheme(), currentCal.colors);
-      renderCalendar();
-    });
-  });
-  document.querySelectorAll('[data-reset]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (!currentCal) return;
-      const type = btn.dataset.reset;
-      currentCal.colors[type] = null;
-      saveState();
-      updateColorInputs();
-      setColors(currentTheme(), currentCal.colors);
-      renderCalendar();
-    });
-  });
-
-  $('backupBtn').onclick = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'salary-backup-' + formatDateInput(new Date()) + '.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-  $('restoreBtn').onclick = () => $('restoreFile').click();
-  $('restoreFile').addEventListener('change', function () {
-    const file = this.files && this.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(reader.result);
-        if (!parsed || !parsed.calendars) throw new Error('Некорректный файл');
-        if (!confirm('Заменить все текущие данные данными из файла?')) return;
-        const cloud = state.cloud;
-        state = parsed;
-        state.cloud = Object.assign(cloud || {}, parsed.cloud || {});
-        state.lastModified = Date.now();
-        saveLocalOnly();
-        applyTheme();
-        applyOrientation();
-        closeModal('settingsOverlay');
-        route();
-        alert('Данные восстановлены.');
-      } catch (e) {
-        alert('Ошибка чтения файла: ' + e.message);
-      } finally {
-        this.value = '';
-      }
-    };
-    reader.readAsText(file);
-  });
-
-  // ─── MODALS ────────────────────────────────────────────────
+  // ─── Modal helpers ─────────────────────────────────────────
   function closeModal(id) {
-    const ov = $(id);
-    if (ov) ov.classList.remove('show');
+    const el = $(id);
+    if (el) el.classList.remove('show');
     openModals.delete(id);
   }
   function closeAllModals() {
-    document.querySelectorAll('.overlay.show').forEach(ov => ov.classList.remove('show'));
+    document.querySelectorAll('.overlay.show').forEach(el => el.classList.remove('show'));
     openModals.clear();
+    hidePopover();
   }
-  document.addEventListener('click', e => {
-    const closeBtn = e.target.closest('[data-close]');
-    if (closeBtn) { closeModal(closeBtn.dataset.close); return; }
-    if (e.target.classList.contains('overlay')) {
-      const id = e.target.id;
-      if (['addCalOverlay','salarySettingsOverlay','settingsOverlay','dayOverlay','paymentOverlay'].includes(id)) {
-        closeModal(id);
-      }
-    }
+  document.querySelectorAll('[data-close]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.close;
+      closeModal(id);
+      if (id === 'dayOverlay') editingDay = null;
+      if (id === 'paymentOverlay') editingPayment = null;
+    });
   });
+  document.querySelectorAll('.overlay').forEach(ov => {
+    ov.addEventListener('click', e => {
+      if (e.target !== ov) return;
+      ov.classList.remove('show');
+      openModals.delete(ov.id);
+      if (ov.id === 'dayOverlay') editingDay = null;
+      if (ov.id === 'paymentOverlay') editingPayment = null;
+    });
+  });
+
+  // Escape key handler
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+      if (selectionMode) exitSelectionMode();
       closeAllModals();
       hidePopover();
     }
   });
 
-  // ─── EXPORT PNG/JPG (FIXED) ────────────────────────────────
-  const exportBtn = $('exportBtn');
-  const exportMenu = $('exportMenu');
-  exportBtn.onclick = e => {
+  // ─── Export (FIXED: рендер UI в canvas) ───────────────────
+  $('exportBtn').onclick = e => {
     e.stopPropagation();
-    exportMenu.classList.toggle('show');
+    $('exportMenu').classList.toggle('show');
   };
   document.addEventListener('click', e => {
-    if (!e.target.closest('.export-wrap')) exportMenu.classList.remove('show');
+    if (!e.target.closest('.export-wrap')) $('exportMenu').classList.remove('show');
   });
-  exportMenu.addEventListener('click', e => {
-    const btn = e.target.closest('[data-export]');
-    if (!btn) return;
-    exportMenu.classList.remove('show');
-    exportCalendarImage(btn.dataset.export);
+  document.querySelectorAll('[data-export]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const fmt = btn.dataset.export;
+      $('exportMenu').classList.remove('show');
+      exportCalendar(fmt);
+    });
   });
 
   function roundRectPath(ctx, x, y, w, h, r) {
@@ -2763,7 +2964,7 @@
     return s + '…';
   }
 
-  function exportCalendarImage(format) {
+  function exportCalendar(format) {
     if (!currentCal || !currentMonth || !currentDays.length) return;
 
     const theme = currentTheme();
@@ -2785,10 +2986,10 @@
     const colNormLabel = cssVarValue('--normlabel-color') || (isDark ? '#5b6270' : '#b0b5bd');
     const colHoverBg2 = cssVarValue('--hover-bg-2') || (isDark ? '#252a32' : '#f7f8fa');
     const colPayBg = cssVarValue('--pay-bg') || (isDark ? 'rgba(61,220,132,.16)' : 'rgba(31,157,85,.14)');
-    const colWeekendBg = cssVarValue('--weekend-bg');
-    const colWeekendBorder = cssVarValue('--weekend-border');
-    const colHolidayBg = cssVarValue('--holiday-bg');
-    const colHolidayBorder = cssVarValue('--holiday-border');
+    const colWeekendBg = cssVarValue('--weekend-bg') || (isDark ? '#242830' : '#f7f8fa');
+    const colWeekendBorder = cssVarValue('--weekend-border') || (isDark ? '#2f3540' : '#e6e8ec');
+    const colHolidayBg = cssVarValue('--holiday-bg') || (isDark ? '#3a2530' : '#fff5f5');
+    const colHolidayBorder = cssVarValue('--holiday-border') || (isDark ? '#563040' : '#ffdcdc');
 
     let totalNorm = 0, totalWorked = 0, totalOt = 0, totalWknd = 0, totalPay = 0;
     for (const d of currentDays) {
@@ -2805,9 +3006,9 @@
     const cellW = (innerW - calPad * 2 - gap * 6) / 7;
     const firstDow = (new Date(view.year, view.month, 1).getDay() + 6) % 7;
     const dim = currentDays.length;
-    const totalSlots = firstDow + dim;
-    const rows = Math.ceil(totalSlots / 7);
+    const rows = Math.ceil((firstDow + dim) / 7);
 
+    const pillPitch = 20;
     const rowHeights = [];
     for (let r = 0; r < rows; r++) {
       let maxPills = 0;
@@ -2820,17 +3021,16 @@
           if (pills > maxPills) maxPills = pills;
         }
       }
-      rowHeights.push(104 + maxPills * 18);
+      rowHeights.push(104 + maxPills * pillPitch);
     }
     const gridHeight = rowHeights.reduce((a, b) => a + b, 0) + (rows - 1) * gap;
 
     const headerH = 76;
-    const summaryH = 86;
+    const summaryH = 92;
     const weekdaysH = 32;
-    const calendarBlockH = calPad + weekdaysH + gridHeight + calPad;
-
+    const calendarBlockH = calPad * 2 + weekdaysH + gridHeight;
     const hasPayments = pi.entries.length > 0;
-    const paymentsBlockH = hasPayments ? (44 + pi.entries.length * 44 + 14) : 0;
+    const paymentsBlockH = hasPayments ? (52 + pi.entries.length * 48 + 16) : 0;
 
     const totalH = padX + headerH + summaryH + 16 + calendarBlockH + (hasPayments ? 16 + paymentsBlockH : 0) + padX;
 
@@ -2845,28 +3045,29 @@
 
     const fontStack = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
+    // Header
     let y = padX + 12;
     ctx.fillStyle = colText;
     ctx.font = '700 28px ' + fontStack;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    const titleText = currentCal.name + ' — ' + MONTHS[view.month] + ' ' + view.year;
-    ctx.fillText(fitText(ctx, titleText, innerW), padX, y);
+    ctx.fillText(fitText(ctx, currentCal.name + ' — ' + MONTHS[view.month] + ' ' + view.year, innerW), padX, y);
     y += headerH - 12;
 
+    // Summary cards
     const sumGap = 10;
     const statW = (innerW - sumGap * 5) / 6;
-    const statH = 76;
+    const statH = 80;
 
     const pct = pi.salary > 0 ? Math.max(0, Math.min(100, pi.pct)) : (pi.totalPaid > 0 ? 100 : 0);
     const pctText = pi.salary > 0 ? (pct >= 99.995 ? '100%' : Math.round(pct) + '%') : '—';
     const paidSubText = pi.salary > 0 ? pctText + ' · остаток ' + money(pi.remaining) : '—';
 
     const stats = [
-      { label: 'НОРМА ЧАСОВ', val: fmtH(totalNorm), sub: ' ч' },
-      { label: 'ОТРАБОТАНО', val: fmtH(totalWorked), sub: ' из ' + fmtH(totalNorm) + ' ч' },
-      { label: 'ПЕРЕРАБОТКА', val: fmtH(totalOt), sub: ' ч' },
-      { label: 'ВЫХОДНЫЕ / ПРАЗДНИКИ', val: fmtH(totalWknd), sub: ' ч' },
+      { label: 'НОРМА ЧАСОВ', val: fmtH(totalNorm), sub: 'ч' },
+      { label: 'ОТРАБОТАНО', val: fmtH(totalWorked), sub: 'из ' + fmtH(totalNorm) + ' ч' },
+      { label: 'ПЕРЕРАБОТКА', val: fmtH(totalOt), sub: 'ч' },
+      { label: 'ВЫХОДНЫЕ / ПРАЗДНИКИ', val: fmtH(totalWknd), sub: 'ч' },
       { label: 'ЗАРПЛАТА', val: money(totalPay), sub: '', money: true },
       { label: 'ВЫПЛАЧЕНО', val: money(pi.totalPaid), sub: paidSubText, paid: true }
     ];
@@ -2881,13 +3082,11 @@
         grad.addColorStop(0, '#3b6ef5');
         grad.addColorStop(1, '#6d94ff');
         ctx.fillStyle = grad;
-        roundRectPath(ctx, sx, sy, statW, statH, 14);
-        ctx.fill();
       } else {
         ctx.fillStyle = colCard;
-        roundRectPath(ctx, sx, sy, statW, statH, 14);
-        ctx.fill();
       }
+      roundRectPath(ctx, sx, sy, statW, statH, 14);
+      ctx.fill();
 
       if (st.paid) {
         const pctFill = Math.max(0, Math.min(100, pi.pct));
@@ -2909,30 +3108,28 @@
 
       ctx.fillStyle = st.money ? '#ffffff' : colText;
       ctx.font = '700 17px ' + fontStack;
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      const valBaselineY = sy + 44;
-      const valText = fitText(ctx, st.val, statW - 20);
-      ctx.fillText(valText, sx + 12, valBaselineY);
-      const valW = ctx.measureText(valText).width;
+      const valY = sy + 40;
+      ctx.fillText(fitText(ctx, st.val, statW - 20), sx + 12, valY);
 
       if (st.sub) {
         if (st.paid) {
           ctx.fillStyle = colText;
           ctx.font = '700 9.5px ' + fontStack;
-          ctx.textBaseline = 'top';
-          ctx.fillText(fitText(ctx, st.sub, statW - 20), sx + 12, sy + 49);
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText(fitText(ctx, st.sub, statW - 20), sx + 12, valY + 18);
         } else {
           ctx.fillStyle = colMuted;
           ctx.font = '500 10px ' + fontStack;
           ctx.textBaseline = 'alphabetic';
-          const maxSubW = Math.max(0, statW - 20 - valW - 3);
-          const subText = maxSubW > 4 ? fitText(ctx, st.sub, maxSubW) : '';
-          if (subText) ctx.fillText(subText, sx + 12 + valW + 3, valBaselineY);
+          ctx.fillText(fitText(ctx, st.sub, statW - 20), sx + 12, valY + 18);
         }
       }
     }
     y += summaryH + 16;
 
+    // Calendar card
     const calY = y;
     ctx.fillStyle = colCard;
     roundRectPath(ctx, padX, calY, innerW, calendarBlockH, 16);
@@ -2961,13 +3158,9 @@
         const def = THEME_DEFAULTS[theme];
         let bg = colCard, border = colLine, fg = colText;
         if (d.isHoliday) {
-          bg = colHolidayBg || def.holiday;
-          border = colHolidayBorder || borderColor(bg);
-          fg = contrastText(bg);
+          bg = colHolidayBg; border = colHolidayBorder; fg = contrastText(bg);
         } else if (d.type === 'dayoff' || (d.type === '' && d.isSchedRest)) {
-          bg = colWeekendBg || def.weekend;
-          border = colWeekendBorder || borderColor(bg);
-          fg = contrastText(bg);
+          bg = colWeekendBg; border = colWeekendBorder; fg = contrastText(bg);
         }
 
         ctx.fillStyle = bg;
@@ -2993,9 +3186,7 @@
           ctx.fillText(String(d.d), cx + 12, cy + 9);
         }
 
-        let badgeText = '';
-        let badgeBg = '';
-        let badgeFg = '';
+        let badgeText = '', badgeBg = '', badgeFg = '';
         if (d.shortened) {
           badgeText = '−1ч';
           badgeBg = cssVarValue('--badge-blue-bg') || '#e2ebff';
@@ -3004,6 +3195,14 @@
           badgeText = 'праздник';
           badgeBg = cssVarValue('--badge-red-bg') || '#ffe1e1';
           badgeFg = cssVarValue('--badge-red-text') || '#c22b2b';
+        } else if (d.type === 'dayoff') {
+          badgeText = 'вых';
+          badgeBg = cssVarValue('--badge-gray-bg') || '#eceef1';
+          badgeFg = cssVarValue('--badge-gray-text') || '#7c828c';
+        } else if (d.type === 'work' && d.isSchedRest) {
+          badgeText = 'раб';
+          badgeBg = cssVarValue('--badge-blue-bg') || '#e2ebff';
+          badgeFg = cssVarValue('--badge-blue-text') || '#2f5bd0';
         }
         if (badgeText) {
           ctx.font = '700 9px ' + fontStack;
@@ -3021,9 +3220,14 @@
 
         const dk = dateKeyFrom(view.year, view.month, d.d);
         const dayPayments = paidOnIndex[dk] || [];
-        const pillArea = dayPayments.length ? dayPayments.length * 17 + 4 : 0;
-        const bottomRowBottom = cy + rowH - 8 - pillArea;
-        const hoursY = Math.max(cy + 40, Math.min(cy + 58, (cy + 30 + bottomRowBottom - 14) / 2));
+        const pillsCount = dayPayments.length;
+        const pillArea = pillsCount > 0 ? pillsCount * pillPitch : 0;
+
+        const bottomRowBaseline = cy + rowH - 6 - pillArea - 6;
+
+        const hoursAreaTop = cy + 30;
+        const hoursAreaBottom = bottomRowBaseline - 14;
+        const hoursY = (hoursAreaTop + hoursAreaBottom) / 2 + 2;
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -3042,7 +3246,7 @@
         if (d.isWork) {
           ctx.fillStyle = colNormLabel;
           ctx.font = '500 9.5px ' + fontStack;
-          ctx.fillText('норма ' + fmtH(d.norm), cx + 8, bottomRowBottom);
+          ctx.fillText('норма ' + fmtH(d.norm), cx + 8, bottomRowBaseline);
         }
         if (d.pay) {
           ctx.fillStyle = colGreen;
@@ -3050,34 +3254,34 @@
           ctx.textAlign = 'right';
           const payText = money(d.pay);
           const extraOffset = d.extraIncome ? 10 : 0;
-          ctx.fillText(fitText(ctx, payText, cellW - 18 - extraOffset), cx + cellW - 8, bottomRowBottom);
+          ctx.fillText(fitText(ctx, payText, cellW - 18 - extraOffset), cx + cellW - 8, bottomRowBaseline);
           if (d.extraIncome) {
             ctx.fillStyle = colAccent;
             ctx.textAlign = 'right';
-            ctx.fillText('+', cx + cellW - 7, bottomRowBottom);
+            ctx.fillText('+', cx + cellW - 7, bottomRowBaseline);
           }
         }
 
-        if (dayPayments.length) {
-          let py = cy + rowH - 6 - dayPayments.length * 17;
+        if (pillsCount > 0) {
+          let py = cy + rowH - 6 - pillsCount * pillPitch;
           for (const p of dayPayments) {
             ctx.fillStyle = colPayBg;
-            roundRectPath(ctx, cx + 6, py, cellW - 12, 15, 5);
+            roundRectPath(ctx, cx + 6, py, cellW - 12, 17, 5);
             ctx.fill();
             ctx.fillStyle = colGreen;
-            ctx.font = '700 8.5px ' + fontStack;
+            ctx.font = '700 9px ' + fontStack;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('💵 ' + fitText(ctx, money(p.amount), cellW - 30), cx + cellW / 2, py + 8);
-            py += 17;
+            ctx.fillText('💵 ' + fitText(ctx, money(p.amount), cellW - 30), cx + cellW / 2, py + 9);
+            py += pillPitch;
           }
         }
       }
       curY += rowH + gap;
     }
 
+    // Payments list
     y = calY + calendarBlockH;
-
     if (hasPayments) {
       y += 16;
       const payBlockY = y;
@@ -3089,31 +3293,30 @@
       ctx.font = '700 15px ' + fontStack;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText('💰 Выплаты за месяц', padX + 18, payBlockY + 16);
+      ctx.fillText('💰 Выплаты за месяц', padX + 18, payBlockY + 18);
 
-      let py = payBlockY + 44;
+      let py = payBlockY + 52;
       for (const e of pi.entries) {
         ctx.fillStyle = colHoverBg2;
-        roundRectPath(ctx, padX + 16, py, innerW - 32, 36, 10);
+        roundRectPath(ctx, padX + 16, py, innerW - 32, 38, 10);
         ctx.fill();
 
         ctx.fillStyle = colMuted;
         ctx.font = '700 12px ' + fontStack;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
-        ctx.fillText(entryLabel(e), padX + 28, py + 18);
+        ctx.fillText(entryLabel(e), padX + 28, py + 19);
 
         ctx.fillStyle = colGreen;
         ctx.font = '700 14px ' + fontStack;
-        ctx.fillText(money(e.amount), padX + 130, py + 18);
+        ctx.fillText(money(e.amount), padX + 130, py + 19);
 
         if (e.note) {
           ctx.fillStyle = colMuted;
           ctx.font = '400 12px ' + fontStack;
-          const avail = innerW - 280;
-          ctx.fillText(fitText(ctx, e.note, avail), padX + 260, py + 18);
+          ctx.fillText(fitText(ctx, e.note, innerW - 280), padX + 260, py + 19);
         }
-        py += 44;
+        py += 48;
       }
     }
 
@@ -3122,39 +3325,74 @@
     const safeName = (currentCal.name || 'calendar').replace(/[^\wа-яА-ЯёЁ\- ]+/g, '').trim().replace(/\s+/g, '_') || 'calendar';
     const filename = safeName + '_' + view.year + '-' + pad(view.month + 1) + '.' + ext;
 
-    const finish = blob => {
-      if (!blob) {
-        const dataUrl = canvas.toDataURL(mime, 0.92);
-        const a = document.createElement('a');
-        a.href = dataUrl;
-        a.download = filename;
-        a.click();
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-    };
-
     if (canvas.toBlob) {
-      canvas.toBlob(finish, mime, 0.92);
+      canvas.toBlob(blob => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 500);
+      }, mime, 0.92);
     } else {
-      finish(null);
+      const dataUrl = canvas.toDataURL(mime, 0.92);
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
     }
   }
 
-  // ─── INIT ──────────────────────────────────────────────────
+  // ─── Backup / Restore ──────────────────────────────────────
+  $('backupBtn').onclick = () => {
+    const payload = {
+      calendars: state.calendars,
+      theme: state.theme,
+      orientation: state.orientation,
+      lastModified: state.lastModified
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'salary-calendar-backup-' + formatDateInput(new Date()) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 500);
+  };
+  $('restoreBtn').onclick = () => $('restoreFile').click();
+  $('restoreFile').addEventListener('change', function () {
+    const f = this.files && this.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (!parsed.calendars) throw new Error('Нет поля calendars');
+        if (!confirm('Заменить все данные текущими из файла? Локальные изменения будут потеряны.')) return;
+        state.calendars = parsed.calendars;
+        state.theme = parsed.theme || 'light';
+        state.orientation = parsed.orientation || 'portrait';
+        state.lastModified = parsed.lastModified || Date.now();
+        saveState();
+        applyTheme(); applyOrientation(); route();
+        alert('Данные восстановлены.');
+      } catch (e) {
+        alert('Ошибка чтения файла: ' + e.message);
+      }
+    };
+    reader.readAsText(f);
+    this.value = '';
+  });
+
+  // ─── Init ──────────────────────────────────────────────────
   applyTheme();
   applyOrientation();
-  updateCloudIndicators();
   route();
-  if (state.cloud.enabled && !state.cloud.paused && cloudFieldsReady()) {
-    setTimeout(initCloud, 300);
-  }
+  updateCloudIndicators();
+  setTimeout(() => initCloud(), 200);
+
 })();
 </script>
 </body>
- </html>
+</html>
